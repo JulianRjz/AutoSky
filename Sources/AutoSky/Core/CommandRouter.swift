@@ -37,7 +37,68 @@ enum RealtimePlan {
                 return AgentPlan(thought: one.thought, actions: [one])
             }
         }
+
+        // Handle concatenated top-level JSON objects like `{...}{...}` emitted by the model
+        let splitObjects = extractTopLevelJSONObjects(from: trimmed)
+        if !splitObjects.isEmpty {
+            var mergedActions: [AgentDecision] = []
+            var latestThought: String? = nil
+            var latestPlan: [String]? = nil
+            for objStr in splitObjects {
+                let data = Data(objStr.utf8)
+                if let p = try? decoder.decode(AgentPlan.self, from: data) {
+                    if let t = p.thought, !t.isEmpty { latestThought = t }
+                    if let pl = p.plan, !pl.isEmpty { latestPlan = pl }
+                    mergedActions.append(contentsOf: p.actions)
+                } else if let one = try? decoder.decode(AgentDecision.self, from: data) {
+                    if !one.thought.isEmpty { latestThought = one.thought }
+                    mergedActions.append(one)
+                }
+            }
+            if !mergedActions.isEmpty {
+                return AgentPlan(thought: latestThought, plan: latestPlan, actions: mergedActions)
+            }
+        }
         return nil
+    }
+
+    private static func extractTopLevelJSONObjects(from text: String) -> [String] {
+        var objects: [String] = []
+        var depth = 0
+        var inString = false
+        var escaped = false
+        var startIdx: String.Index? = nil
+
+        var idx = text.startIndex
+        while idx < text.endIndex {
+            let ch = text[idx]
+            if inString {
+                if escaped {
+                    escaped = false
+                } else if ch == "\\" {
+                    escaped = true
+                } else if ch == "\"" {
+                    inString = false
+                }
+            } else {
+                if ch == "\"" {
+                    inString = true
+                } else if ch == "{" {
+                    if depth == 0 { startIdx = idx }
+                    depth += 1
+                } else if ch == "}" {
+                    if depth > 0 {
+                        depth -= 1
+                        if depth == 0, let s = startIdx {
+                            objects.append(String(text[s...idx]))
+                            startIdx = nil
+                        }
+                    }
+                }
+            }
+            idx = text.index(after: idx)
+        }
+        return objects
     }
 }
 
