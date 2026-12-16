@@ -1,6 +1,22 @@
 import Foundation
 import Combine
 
+enum PlanningEffort: String, CaseIterable, Identifiable {
+    case none = "none"
+    case low = "low"
+    case medium = "medium"
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .none: return "极速（无思考）"
+        case .low: return "标准规划（推荐）"
+        case .medium: return "深度规划（复杂任务）"
+        }
+    }
+}
+
 enum HTTPAPIProtocol: String, CaseIterable, Identifiable {
     case auto = "auto"
     case responses = "responses"
@@ -92,6 +108,9 @@ final class AppConfig: ObservableObject {
     @Published var httpAPIProtocol: HTTPAPIProtocol {
         didSet { defaults.set(httpAPIProtocol.rawValue, forKey: "autosky.httpAPIProtocol") }
     }
+    @Published var planningEffort: PlanningEffort {
+        didSet { defaults.set(planningEffort.rawValue, forKey: "autosky.planningEffort") }
+    }
     @Published var codexModel: String {
         didSet { defaults.set(codexModel, forKey: "autosky.codexModel") }
     }
@@ -156,6 +175,8 @@ final class AppConfig: ObservableObject {
         self.httpModel = defaults.string(forKey: "autosky.httpModel") ?? "gpt-4.1"
         let savedProto = defaults.string(forKey: "autosky.httpAPIProtocol") ?? HTTPAPIProtocol.auto.rawValue
         self.httpAPIProtocol = HTTPAPIProtocol(rawValue: savedProto) ?? .auto
+        let savedEffort = defaults.string(forKey: "autosky.planningEffort") ?? PlanningEffort.low.rawValue
+        self.planningEffort = PlanningEffort(rawValue: savedEffort) ?? .low
         self.codexModel = defaults.string(forKey: "autosky.codexModel") ?? ""
         self.codexEffort = defaults.string(forKey: "autosky.codexEffort") ?? "low"
 

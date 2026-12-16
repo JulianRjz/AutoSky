@@ -183,6 +183,31 @@ struct FloatingHUDView: View {
                 Divider()
                     .opacity(0.35)
 
+                if !engine.planChecklist.isEmpty {
+                    VStack(alignment: .leading, spacing: 3) {
+                        ForEach(Array(engine.planChecklist.enumerated()), id: \.offset) { _, item in
+                            let isDone = item.hasPrefix("[x]") || item.hasPrefix("[X]") || item.hasPrefix("☑") || item.hasPrefix("✅")
+                            HStack(spacing: 6) {
+                                Image(systemName: isDone ? "checkmark.circle.fill" : "circle")
+                                    .font(.system(size: 10))
+                                    .foregroundColor(isDone ? .green : .secondary)
+                                Text(item.replacingOccurrences(of: "[x] ", with: "").replacingOccurrences(of: "[X] ", with: "").replacingOccurrences(of: "[ ] ", with: ""))
+                                    .font(.system(size: 11, weight: isDone ? .regular : .medium))
+                                    .foregroundColor(isDone ? .secondary : .primary)
+                                    .strikethrough(isDone)
+                                    .lineLimit(1)
+                            }
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(Color.primary.opacity(0.04))
+
+                    Divider()
+                        .opacity(0.25)
+                }
+
                 ScrollViewReader { proxy in
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 6) {

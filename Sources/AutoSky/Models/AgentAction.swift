@@ -38,7 +38,14 @@ struct NormalizedBox: Codable, Equatable {
 
 struct AgentPlan: Codable {
     let thought: String?
+    let plan: [String]?
     let actions: [AgentDecision]
+
+    init(thought: String?, plan: [String]? = nil, actions: [AgentDecision]) {
+        self.thought = thought
+        self.plan = plan
+        self.actions = actions
+    }
 }
 
 struct AgentDecision: Codable {

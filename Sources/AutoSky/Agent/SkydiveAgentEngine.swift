@@ -10,6 +10,7 @@ final class SkydiveAgentEngine: ObservableObject {
     @Published var stepCount: Int = 0
     @Published var logs: [AgentStepLog] = []
     @Published var lastAssistantMessage: String = ""
+    @Published var planChecklist: [String] = []
     @Published var isLiveVoiceStreaming: Bool = false
     @Published var isUserSpeaking: Bool = false
 
@@ -179,6 +180,7 @@ final class SkydiveAgentEngine: ObservableObject {
         }
         status = .idle
         lastAssistantMessage = "已停止"
+        planChecklist = []
         routeLabel = ""
         OverlayState.shared.resetAll()
     }
@@ -186,6 +188,7 @@ final class SkydiveAgentEngine: ObservableObject {
     func clearLogs() {
         logs.removeAll()
         lastAssistantMessage = ""
+        planChecklist = []
         ResponsesStreamClient.shared.resetSession()
     }
 
@@ -218,6 +221,7 @@ final class SkydiveAgentEngine: ObservableObject {
 
         if resetHistory {
             historySummaries = []
+            planChecklist = []
             stepCount = 0
         }
 
@@ -357,6 +361,7 @@ final class SkydiveAgentEngine: ObservableObject {
 
         var lastActionFinishedAt = Date.distantPast
         var isFirstRoundOfThisGoal = true
+        var prematureDoneRejects = 0
 
         while !Task.isCancelled && !isPausedFlag {
             guard stepCount < config.maxSteps else {
@@ -399,7 +404,7 @@ final class SkydiveAgentEngine: ObservableObject {
 
             guard !Task.isCancelled && !isPausedFlag else { return }
 
-            // 3. Build concise incremental prompt (server retains full history via previous_response_id!)
+            // 3. Build structured prompt with persistent Plan-Act checklist
             var prompt: String
             if let change = pendingInterjection, !change.isEmpty {
                 prompt = "【用户最新纠偏优先】：\(change)"
@@ -407,11 +412,14 @@ final class SkydiveAgentEngine: ObservableObject {
                 pendingInterjection = nil
                 isFirstRoundOfThisGoal = false
             } else if isFirstRoundOfThisGoal {
-                prompt = "任务目标：\(currentGoal)"
+                prompt = "任务目标：\(currentGoal)\n若是多步骤或创作类任务，请先在 plan 字段拆解出完整子任务清单（[ ] 待做 / [x] 已完成）再开始执行。"
                 isFirstRoundOfThisGoal = false
             } else {
-                let recent = historySummaries.suffix(6).joined(separator: " → ")
-                prompt = "总目标：\(currentGoal)\n已执行：\(recent)\n请对照最新画面核实结果：已完成则返回 done，否则继续下一步。"
+                let recent = historySummaries.suffix(8).joined(separator: " → ")
+                let checklistBlock = planChecklist.isEmpty
+                    ? ""
+                    : "\n当前任务清单（逐项核实并更新勾选，仍有 [ ] 时不要 done）：\n\(planChecklist.joined(separator: "\n"))"
+                prompt = "总目标：\(currentGoal)\(checklistBlock)\n已执行：\(recent)\n请对照最新画面核实进度：严格围绕总目标推进下一步；所有要求全部完成才返回 done。"
             }
 
             status = .thinking
@@ -442,7 +450,8 @@ final class SkydiveAgentEngine: ObservableObject {
                         baseURL: baseURL,
                         apiKey: apiKey,
                         model: model,
-                        apiProtocol: config.httpAPIProtocol
+                        apiProtocol: config.httpAPIProtocol,
+                        planningEffort: config.planningEffort
                     ) { decision in
                         await self.handleStreamedDecision(decision, state: roundState)
                     }
@@ -452,6 +461,19 @@ final class SkydiveAgentEngine: ObservableObject {
                 if roundState.executedSummaries.isEmpty && !result.plan.actions.isEmpty && !Task.isCancelled && !isPausedFlag {
                     for decision in result.plan.actions {
                         await self.handleStreamedDecision(decision, state: roundState)
+                    }
+                }
+
+                if let updatedPlan = result.plan.plan, !updatedPlan.isEmpty {
+                    let cleaned = updatedPlan.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+                    if !cleaned.isEmpty && cleaned != planChecklist {
+                        planChecklist = cleaned
+                        let doneCount = cleaned.filter { $0.hasPrefix("[x]") || $0.hasPrefix("[X]") || $0.hasPrefix("☑") || $0.hasPrefix("✅") }.count
+                        appendLog(
+                            kind: .thinking,
+                            title: "📋 规划进度 (\(doneCount)/\(cleaned.count))",
+                            detail: cleaned.joined(separator: " · ")
+                        )
                     }
                 }
 
@@ -484,6 +506,17 @@ final class SkydiveAgentEngine: ObservableObject {
             }
 
             if let reply = roundState.terminalReply {
+                let unchecked = planChecklist.filter { $0.hasPrefix("[ ]") || $0.hasPrefix("☐") }
+                if !unchecked.isEmpty && prematureDoneRejects < 2 {
+                    prematureDoneRejects += 1
+                    appendLog(
+                        kind: .system,
+                        title: "继续完成剩余规划项",
+                        detail: "清单仍有未完成项：\(unchecked.joined(separator: " / "))"
+                    )
+                    historySummaries.append("核查未完成：\(unchecked.first ?? "")")
+                    continue
+                }
                 lastAssistantMessage = reply
                 status = .idle
                 OverlayState.shared.resetAll()

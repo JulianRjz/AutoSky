@@ -240,7 +240,22 @@ struct SettingsView: View {
     private var behaviorSection: some View {
         GroupBox(label: Label("实时执行与交互选项", systemImage: "slider.horizontal.3")) {
             VStack(alignment: .leading, spacing: 10) {
-                Toggle("极速模式（缩短动作预览）", isOn: $config.fastMode)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("规划思考强度（HTTP / Responses 模式）")
+                        .font(.system(size: 12.5, weight: .medium))
+                    Picker("", selection: $config.planningEffort) {
+                        ForEach(PlanningEffort.allCases) { effort in
+                            Text(effort.label).tag(effort)
+                        }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.segmented)
+                    Text("复杂多步/画设计稿任务请选「标准规划」或「深度规划」；简单单步点按可选「极速（无思考）」。")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+
+                Toggle("缩短动作预览动画", isOn: $config.fastMode)
                 Toggle("启用 macOS 控件树精准坐标（AXUIElement）", isOn: $config.useAccessibilityTree)
                 Toggle("开启全屏透明标注层（高亮目标框与操作提示）", isOn: $config.showOverlayAnnotations)
                 Toggle("语音播报（文字任务完成后朗读回复）", isOn: $config.speakResponses)
