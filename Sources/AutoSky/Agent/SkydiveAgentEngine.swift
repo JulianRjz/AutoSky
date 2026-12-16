@@ -694,6 +694,16 @@ final class SkydiveAgentEngine: ObservableObject {
             }
         }
 
+        client.onToolCalls = { [weak self, weak client] calls in
+            Task { @MainActor in
+                guard let self, let client, self.omniRealtimeClient === client,
+                      !self.isUserSpeaking, !calls.isEmpty else { return }
+                self.awaitingResponse = false
+                self.endWait()
+                self.liveActions.enqueue { await self.executeRealtimeToolCalls(calls, client: client) }
+            }
+        }
+
         client.onTextCompleted = { [weak self, weak client] text in
             Task { @MainActor in
                 guard let self, let client, self.omniRealtimeClient === client,
@@ -829,6 +839,228 @@ final class SkydiveAgentEngine: ObservableObject {
             teardownLiveTransport()
             OverlayState.shared.resetAll()
         }
+    }
+
+    private func decisions(from call: RealtimeToolCall) -> [AgentDecision] {
+        let rawData = call.argumentsJSON.data(using: .utf8) ?? Data()
+        let args = (try? JSONSerialization.jsonObject(with: rawData) as? [String: Any]) ?? [:]
+
+        func intVal(_ keys: String...) -> Int? {
+            for k in keys {
+                if let v = args[k] as? Int { return v }
+                if let d = args[k] as? Double { return Int(d) }
+                if let s = args[k] as? String, let v = Int(s) { return v }
+            }
+            return nil
+        }
+        func dblVal(_ keys: String...) -> Double? {
+            for k in keys {
+                if let v = args[k] as? Double { return v }
+                if let i = args[k] as? Int { return Double(i) }
+                if let s = args[k] as? String, let v = Double(s) { return v }
+            }
+            return nil
+        }
+        func strVal(_ keys: String...) -> String? {
+            for k in keys {
+                if let v = args[k] as? String, !v.isEmpty { return v }
+            }
+            return nil
+        }
+
+        let name = call.name.lowercased()
+        switch name {
+        case "click":
+            let btn = (strVal("button") ?? "left").lowercased()
+            let actionType: ActionType = btn == "right" ? .rightClick : (btn == "double" ? .doubleClick : .click)
+            return [AgentDecision(
+                thought: strVal("label") ?? "点击目标",
+                action: actionType,
+                elementId: intVal("id", "element_id"),
+                x: dblVal("x"),
+                y: dblVal("y"),
+                label: strVal("label")
+            )]
+        case "double_click":
+            return [AgentDecision(
+                thought: strVal("label") ?? "双击目标",
+                action: .doubleClick,
+                elementId: intVal("id", "element_id"),
+                x: dblVal("x"),
+                y: dblVal("y"),
+                label: strVal("label")
+            )]
+        case "right_click":
+            return [AgentDecision(
+                thought: strVal("label") ?? "右键点击",
+                action: .rightClick,
+                elementId: intVal("id", "element_id"),
+                x: dblVal("x"),
+                y: dblVal("y"),
+                label: strVal("label")
+            )]
+        case "type_text", "type":
+            let txt = strVal("text") ?? ""
+            var out: [AgentDecision] = [
+                AgentDecision(
+                    thought: "输入「\(txt)」",
+                    action: .type,
+                    elementId: intVal("id", "element_id"),
+                    x: dblVal("x"),
+                    y: dblVal("y"),
+                    text: txt,
+                    label: strVal("label")
+                )
+            ]
+            if (args["press_enter"] as? Bool) == true {
+                out.append(AgentDecision(thought: "回车提交", action: .hotkey, keys: ["enter"], label: "回车"))
+            }
+            return out
+        case "hotkey":
+            let keys = (args["keys"] as? [String]) ?? []
+            return [AgentDecision(thought: "快捷键", action: .hotkey, keys: keys)]
+        case "scroll":
+            return [AgentDecision(
+                thought: "滚动页面",
+                action: .scroll,
+                x: dblVal("x"),
+                y: dblVal("y"),
+                deltaY: intVal("delta_y") ?? -5
+            )]
+        case "open_app":
+            let app = strVal("app_name", "text", "app") ?? ""
+            return [AgentDecision(thought: "打开应用 \(app)", action: .openApp, text: app, label: app)]
+        case "close_app":
+            let app = strVal("app_name", "text", "app") ?? ""
+            return [AgentDecision(thought: "关闭应用 \(app)", action: .closeApp, text: app, label: app)]
+        case "open_url":
+            let url = strVal("url", "text") ?? ""
+            let browser = strVal("browser")
+            return [AgentDecision(thought: browser ?? "打开网址", action: .openURL, text: url, label: browser ?? url)]
+        case "annotate":
+            return [AgentDecision(
+                thought: strVal("label") ?? "标注",
+                action: .annotate,
+                elementId: intVal("id", "element_id"),
+                x: dblVal("x"),
+                y: dblVal("y"),
+                label: strVal("label")
+            )]
+        case "wait":
+            return [AgentDecision(thought: "等待", action: .wait, duration: dblVal("duration") ?? 0.5)]
+        case "ask_user":
+            let msg = strVal("message") ?? "请确认是否继续"
+            return [AgentDecision(thought: msg, action: .askUser, message: msg)]
+        case "finish_task", "done":
+            let msg = strVal("message") ?? "任务已完成"
+            return [AgentDecision(thought: msg, action: .done, message: msg)]
+        default:
+            return []
+        }
+    }
+
+    private func executeRealtimeToolCalls(_ calls: [RealtimeToolCall], client: OmniRealtimeStreamClient) async {
+        guard !Task.isCancelled, omniRealtimeClient === client, status.isActive else { return }
+
+        var toolOutputs: [(callId: String, outputJSON: String)] = []
+        var terminalFinishMessage: String? = nil
+        var pendingAskDecision: AgentDecision? = nil
+
+        for call in calls {
+            guard !Task.isCancelled, omniRealtimeClient === client else { return }
+            let mapped = decisions(from: call)
+            if mapped.isEmpty {
+                toolOutputs.append((call.callId, "{\"ok\":false,\"error\":\"unsupported tool: \(call.name)\"}"))
+                continue
+            }
+
+            var executedNames: [String] = []
+            for action in mapped {
+                guard !Task.isCancelled, omniRealtimeClient === client else { return }
+                guard stepCount < AppConfig.shared.maxSteps else {
+                    pauseExecution(reason: "已到步骤上限")
+                    return
+                }
+                stepCount += 1
+
+                switch action.action {
+                case .done:
+                    terminalFinishMessage = action.message ?? "任务已完成"
+                    executedNames.append("完成")
+                case .askUser:
+                    pendingAskDecision = action
+                    executedNames.append("请求确认")
+                case .wait:
+                    status = .acting("等待界面响应")
+                    try? await Task.sleep(nanoseconds: UInt64(max(0.1, min(3.0, action.duration ?? 0.5)) * 1e9))
+                    executedNames.append("等待")
+                default:
+                    appendLog(kind: .action, title: "🔧 工具调用 · \(call.name)", detail: action.shortSummary)
+                    await previewAndExecute(action, screenSize: lastKnownScreenSize)
+                    guard !Task.isCancelled else { return }
+                    historySummaries.append(action.shortSummary)
+                    executedNames.append(action.shortSummary)
+                    let settleMs: UInt64 = (action.action == .openApp || action.action == .openURL) ? 450 : 140
+                    try? await Task.sleep(nanoseconds: settleMs * 1_000_000)
+                }
+            }
+
+            let summary = executedNames.joined(separator: " → ")
+            let payload: [String: Any] = ["ok": true, "executed": summary]
+            let jsonStr = (try? JSONSerialization.data(withJSONObject: payload)).flatMap { String(data: $0, encoding: .utf8) } ?? "{\"ok\":true}"
+            toolOutputs.append((call.callId, jsonStr))
+        }
+
+        if let msg = terminalFinishMessage {
+            client.sendToolOutputs(toolOutputs, triggerResponse: false)
+            finishRealtime(msg)
+            return
+        }
+
+        if let ask = pendingAskDecision {
+            client.sendToolOutputs(toolOutputs, triggerResponse: false)
+            let question = ask.message ?? ask.thought
+            lastAssistantMessage = question
+            status = .waitingUser(question)
+            if AppConfig.shared.showOverlayAnnotations {
+                OverlayState.shared.showAction(
+                    point: ask.targetScreenPoint(screenSize: lastKnownScreenSize),
+                    rect: ask.resolvedScreenRect(screenSize: lastKnownScreenSize),
+                    label: question,
+                    actionType: .askUser
+                )
+            }
+            appendLog(kind: .system, title: "等待确认", detail: question)
+            return
+        }
+
+        // Refresh Set-of-Mark AX tree + push a fresh screen frame before returning tool outputs to Qwen Realtime
+        let freshTree = AppConfig.shared.useAccessibilityTree
+            ? AccessibilityTreeService.shared.captureFrontmostSummary(
+                screenSize: lastKnownScreenSize,
+                targetApp: lastExternalApp
+            )
+            : ""
+        LiveScreenStreamService.shared.requestImmediateFrame()
+        try? await Task.sleep(nanoseconds: 180_000_000)
+        if let latest = LiveScreenStreamService.shared.latestFrames(count: 1).last {
+            lastKnownScreenSize = latest.screenSize
+            client.sendVideoFrame(base64JPEG: latest.base64JPEG, captured: latest.capturedUptime)
+        }
+
+        if !freshTree.isEmpty, let last = toolOutputs.popLast() {
+            var obj = (try? JSONSerialization.jsonObject(with: Data(last.outputJSON.utf8)) as? [String: Any]) ?? ["ok": true]
+            obj["ui_tree"] = freshTree
+            let enriched = (try? JSONSerialization.data(withJSONObject: obj)).flatMap { String(data: $0, encoding: .utf8) } ?? last.outputJSON
+            toolOutputs.append((last.callId, enriched))
+        }
+
+        guard !Task.isCancelled, omniRealtimeClient === client, status.isActive else { return }
+        awaitingResponse = true
+        status = .thinking
+        beginWait("等待 Realtime 工具反馈")
+        OverlayState.shared.statusBanner = "工具执行完成，等待模型下一步调度..."
+        client.sendToolOutputs(toolOutputs, triggerResponse: true)
     }
 
     private func executeRealtime(_ plan: AgentPlan, client: OmniRealtimeStreamClient) async {

@@ -13,7 +13,7 @@ AutoSky 通过 `ScreenCaptureKit` 持续采集桌面画面，结合 macOS 辅助
 - **三大执行引擎模式**
   1. **HTTP Responses SSE** — 支持 OpenAI `/v1/responses` 及任意 OpenAI 兼容的 `/v1/chat/completions` 视觉模型（如 `gpt-4.1`、Qwen-VL / Omni 等），Keep-Alive 长连接复用 + 流式增量动作提取（`ResponsesActionExtractor`），边吐边执行。
   2. **ChatGPT 订阅模式（免 API Key）** — 直接复用本机已登录的 Codex CLI（`codex login`），通过锁定沙箱的 `codex app-server` JSON-RPC 常驻子进程规划动作（只读沙箱，自动禁用 `shell_tool`、联网搜索与全部外部 MCP）。
-  3. **Qwen Omni Realtime（全双工 WebSocket）** — 1 FPS 持续视频流 + 16 kHz PCM16 实时麦克风采集 + 24 kHz 语音播放，支持随时打断（Barge-in）与回声抑制。
+  3. **Qwen Omni Realtime（全双工 WebSocket + 原生工具调度）** — 1 FPS 持续视频流 + 16 kHz PCM16 实时麦克风采集 + 24 kHz 语音播放，支持原生 Realtime Function Calling（`session.update` 注册工具 → `function_call` → `function_call_output` 多轮闭环）、随时打断（Barge-in）与回声抑制。
 - **Set-of-Mark 零偏差精准定位**
   - 深度遍历 macOS 辅助功能树（自动为 Chrome / Firefox / Electron 开启 `AXEnhancedUserInterface` 获取网页 DOM），在发送给模型的画面上标注红底白字 `[1..50]` 编号，点击和输入直接映射到精确屏幕坐标。
 - **原生 macOS 深度集成**

@@ -13,7 +13,7 @@ AutoSky streams your screen via `ScreenCaptureKit`, reads UI structure via macOS
 - **Three Execution Engines**
   1. **HTTP Responses SSE** — Works with OpenAI `/v1/responses` or any OpenAI-compatible `/v1/chat/completions` vision model (`gpt-4.1`, Qwen-VL/Omni, etc.) with Keep-Alive connection reuse and incremental action streaming (`ResponsesActionExtractor`).
   2. **ChatGPT Plan (No API Key)** — Reuses your locally signed-in Codex CLI (`codex login`) via a locked-down `codex app-server` JSON-RPC subprocess (read-only sandbox, shell/MCP/web search disabled).
-  3. **Qwen Omni Realtime (Full-Duplex WebSocket)** — Continuous 1 FPS screen stream + 16 kHz PCM16 microphone capture + 24 kHz audio playback with barge-in and echo suppression.
+  3. **Qwen Omni Realtime (Full-Duplex WebSocket + Tool Calling)** — Continuous 1 FPS screen stream + 16 kHz PCM16 microphone capture + 24 kHz audio playback with native Realtime Function Calling (`session.update` tools → `function_call` → `function_call_output` loop), barge-in, and echo suppression.
 - **Set-of-Mark Grounding (Zero Pixel Drift)**
   - Deep macOS Accessibility traversal (including Chrome/Firefox/Electron web DOM via `AXEnhancedUserInterface`) assigns numbered `[1..50]` red badges onto outgoing frames and resolves clicks/typing directly to exact screen coordinates.
 - **Native macOS Integration**
