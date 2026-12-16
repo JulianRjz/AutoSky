@@ -441,7 +441,8 @@ final class SkydiveAgentEngine: ObservableObject {
                         fastMode: config.fastMode,
                         baseURL: baseURL,
                         apiKey: apiKey,
-                        model: model
+                        model: model,
+                        apiProtocol: config.httpAPIProtocol
                     ) { decision in
                         await self.handleStreamedDecision(decision, state: roundState)
                     }

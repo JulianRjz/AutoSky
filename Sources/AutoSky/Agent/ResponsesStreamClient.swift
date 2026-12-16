@@ -96,33 +96,81 @@ final class ResponsesStreamClient {
         throw ResponsesAPIError.invalidJSON(rawText)
     }
 
-    func testConnection(baseURL: String, apiKey: String, model: String) async throws -> String {
-        guard let url = Self.responsesURL(from: baseURL) else {
-            throw ResponsesAPIError.invalidURL
+    private static func shouldUseChatCompletions(model: String, apiProtocol: HTTPAPIProtocol) -> Bool {
+        switch apiProtocol {
+        case .chatCompletions:
+            return true
+        case .responses:
+            return false
+        case .auto:
+            let lowerModel = model.lowercased()
+            return lowerModel.contains("qwen")
+                || lowerModel.contains("omni")
+                || lowerModel.contains("deepseek")
+                || lowerModel.contains("glm")
+                || lowerModel.contains("claude")
+                || lowerModel.contains("gemini")
+                || lowerModel.contains("llama")
         }
-        let payload: [String: Any] = [
-            "model": model,
-            "stream": true,
-            "reasoning": ["effort": "none"],
-            "max_output_tokens": 32,
-            "input": [
-                [
-                    "role": "user",
-                    "content": [["type": "input_text", "text": "Reply OK only."]]
+    }
+
+    func testConnection(
+        baseURL: String,
+        apiKey: String,
+        model: String,
+        apiProtocol: HTTPAPIProtocol = .auto
+    ) async throws -> String {
+        let useChat = Self.shouldUseChatCompletions(model: model, apiProtocol: apiProtocol)
+        let url: URL
+        var payload: [String: Any]
+
+        if useChat {
+            guard let chatURL = Self.chatCompletionsURL(from: baseURL) else {
+                throw ResponsesAPIError.invalidURL
+            }
+            url = chatURL
+            payload = [
+                "model": model,
+                "stream": true,
+                "max_tokens": 32,
+                "messages": [
+                    ["role": "user", "content": "Reply OK only."]
                 ]
             ]
-        ]
+            let lower = model.lowercased()
+            if lower.contains("qwen") || lower.contains("omni") {
+                payload["enable_thinking"] = false
+            }
+        } else {
+            guard let respURL = Self.responsesURL(from: baseURL) else {
+                throw ResponsesAPIError.invalidURL
+            }
+            url = respURL
+            payload = [
+                "model": model,
+                "stream": true,
+                "reasoning": ["effort": "none"],
+                "max_output_tokens": 32,
+                "input": [
+                    [
+                        "role": "user",
+                        "content": [["type": "input_text", "text": "Reply OK only."]]
+                    ]
+                ]
+            ]
+        }
+
         let t0 = Date()
         let (text, respID, ttftMs) = try await streamRequest(payload: payload, url: url, apiKey: apiKey) { _ in }
         let totalMs = Int(Date().timeIntervalSince(t0) * 1000)
+        let protoTag = useChat ? "Chat Completions" : "Responses"
         let idSuffix = respID.map { " · id:\($0.prefix(12))…" } ?? ""
-        return "\(text.trimmingCharacters(in: .whitespacesAndNewlines)) (首字 \(ttftMs)ms / 总 \(totalMs)ms\(idSuffix))"
+        return "[\(protoTag) SSE] \(text.trimmingCharacters(in: .whitespacesAndNewlines)) (首字 \(ttftMs)ms / 总 \(totalMs)ms\(idSuffix))"
     }
 
     /// Sends one fast SSE streaming turn without accumulating heavy image chains via `previous_response_id`
-    /// (which causes 25s+ timeouts on multi-step screenshot chains). Automatically routes `qwen` models
-    /// to `/v1/chat/completions` with `enable_thinking: false` (~1.3s) and `gt-6.1` models to `/v1/responses`
-    /// with `reasoning: none` (~2.5-3.0s).
+    /// (which causes 25s+ timeouts on multi-step screenshot chains). Routes to `/v1/chat/completions`
+    /// or `/v1/responses` based on `apiProtocol` (or model auto-detection).
     func sendStatefulTurnStreaming(
         prompt: String,
         accessibilitySummary: String,
@@ -131,10 +179,11 @@ final class ResponsesStreamClient {
         baseURL: String,
         apiKey: String,
         model: String,
+        apiProtocol: HTTPAPIProtocol = .auto,
         onAction: @escaping @MainActor (AgentDecision) async -> Void
     ) async throws -> (plan: AgentPlan, firstActionMs: Int, totalMs: Int, usedPreviousID: Bool) {
         let lowerModel = model.lowercased()
-        let useChatCompletions = lowerModel.contains("qwen") || lowerModel.contains("omni") || lowerModel.contains("deepseek") || lowerModel.contains("glm")
+        let useChatCompletions = Self.shouldUseChatCompletions(model: model, apiProtocol: apiProtocol)
 
         var userText = prompt
         if !accessibilitySummary.isEmpty {

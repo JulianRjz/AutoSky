@@ -1,6 +1,22 @@
 import Foundation
 import Combine
 
+enum HTTPAPIProtocol: String, CaseIterable, Identifiable {
+    case auto = "auto"
+    case responses = "responses"
+    case chatCompletions = "chat_completions"
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .auto: return "自动识别"
+        case .responses: return "/v1/responses"
+        case .chatCompletions: return "/v1/chat/completions"
+        }
+    }
+}
+
 enum TransportEngineMode: String, CaseIterable, Identifiable {
     case httpResponses = "http_responses"
     case chatgptPlan = "chatgpt_plan"
@@ -73,6 +89,9 @@ final class AppConfig: ObservableObject {
     @Published var httpModel: String {
         didSet { defaults.set(httpModel, forKey: "autosky.httpModel") }
     }
+    @Published var httpAPIProtocol: HTTPAPIProtocol {
+        didSet { defaults.set(httpAPIProtocol.rawValue, forKey: "autosky.httpAPIProtocol") }
+    }
     @Published var codexModel: String {
         didSet { defaults.set(codexModel, forKey: "autosky.codexModel") }
     }
@@ -135,6 +154,8 @@ final class AppConfig: ObservableObject {
         self.engineMode = TransportEngineMode(rawValue: savedMode) ?? .httpResponses
         self.httpBaseURL = defaults.string(forKey: "autosky.baseURL") ?? "https://api.openai.com/v1"
         self.httpModel = defaults.string(forKey: "autosky.httpModel") ?? "gpt-4.1"
+        let savedProto = defaults.string(forKey: "autosky.httpAPIProtocol") ?? HTTPAPIProtocol.auto.rawValue
+        self.httpAPIProtocol = HTTPAPIProtocol(rawValue: savedProto) ?? .auto
         self.codexModel = defaults.string(forKey: "autosky.codexModel") ?? ""
         self.codexEffort = defaults.string(forKey: "autosky.codexEffort") ?? "low"
 

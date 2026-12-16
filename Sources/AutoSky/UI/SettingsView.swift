@@ -88,7 +88,18 @@ struct SettingsView: View {
                         TextField("gpt-4.1", text: $config.httpModel)
                             .textFieldStyle(.roundedBorder)
                     }
-                    Text("HTTP 组合拳：Keep-Alive 长连接复用 + /v1/responses SSE 边吐边执行 + 极速档。")
+                    HStack {
+                        Text("接口协议")
+                            .frame(width: 90, alignment: .leading)
+                        Picker("", selection: $config.httpAPIProtocol) {
+                            ForEach(HTTPAPIProtocol.allCases) { proto in
+                                Text(proto.label).tag(proto)
+                            }
+                        }
+                        .labelsHidden()
+                        .pickerStyle(.segmented)
+                    }
+                    Text("支持 /v1/responses 与 /v1/chat/completions 双协议 SSE 边吐边执行（自动识别或手动指定）。")
                         .font(.caption)
                         .foregroundColor(.secondary)
                 } else if config.engineMode == .chatgptPlan {
@@ -442,16 +453,18 @@ struct SettingsView: View {
             let baseURL = config.httpBaseURL
             let apiKey = config.apiKey
             let model = config.httpModel
+            let apiProtocol = config.httpAPIProtocol
             Task { @MainActor in
                 defer { state.isTesting = false }
                 do {
                     let reply = try await ResponsesStreamClient.shared.testConnection(
                         baseURL: baseURL,
                         apiKey: apiKey,
-                        model: model
+                        model: model,
+                        apiProtocol: apiProtocol
                     )
                     state.testSucceeded = true
-                    state.testResult = "Responses SSE 已连通：\(reply)"
+                    state.testResult = "已连通：\(reply)"
                 } catch {
                     state.testSucceeded = false
                     state.testResult = error.localizedDescription
