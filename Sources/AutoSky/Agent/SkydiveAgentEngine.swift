@@ -818,7 +818,10 @@ final class SkydiveAgentEngine: ObservableObject {
         awaitingResponse = true
         status = .thinking
         beginWait("等待 Realtime 动作")
-        let instruction = "\(OmniRealtimeStreamClient.voiceInstructions)\n\(prompt)\n近期操作：\(history)\n当前控件数据：\(tree)\n固定语音 Look at the picture 仅为触发信号，请按上述文字任务返回 JSON。"
+        let baseInst = client.supportsNativeTools
+            ? OmniRealtimeStreamClient.voiceInstructions
+            : OmniRealtimeStreamClient.jsonOnlyInstructions
+        let instruction = "\(baseInst)\n\(prompt)\n近期操作：\(history)\n当前控件数据：\(tree)\n严格忽略触发语音 Look at the picture，立即按上述任务输出动作。"
         if let turnImage {
             client.requestAutomaticTurn(instruction, image: turnImage)
         } else {
