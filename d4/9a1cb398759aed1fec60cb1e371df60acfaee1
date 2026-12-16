@@ -1,0 +1,14 @@
+README.md
+  h_49bb74449c4515 40
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d49a1cb398759aed1fec60cb1e371df60acfaee1",
+  "prompts": {},
+  "humans": {
+    "h_49bb74449c4515": {
+      "author": "JulianRjz <290585408+JulianRjz@users.noreply.github.com>"
+    }
+  }
+}
