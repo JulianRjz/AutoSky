@@ -1,0 +1,21 @@
+# Swift build & packaging outputs
+.build/
+.swiftpm/
+dist/
+backups/
+*.xcodeproj/
+*.xcworkspace/
+*.xcuserstate
+
+# Local signing identity pin (machine-specific)
+.autosky-signing-identity
+
+# Local reference clones / scratch
+freefall/
+
+# macOS & editor noise
+.DS_Store
+*.swp
+*.swo
+.vscode/
+.idea/
