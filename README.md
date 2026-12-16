@@ -37,7 +37,7 @@ AutoSky streams your screen via `ScreenCaptureKit`, reads UI structure via macOS
 ### 1. Build & Launch
 
 ```bash
-git clone https://github.com/junzhiru-cpu/AutoSky.git
+git clone https://github.com/JulianRjz/AutoSky.git
 cd AutoSky
 ./scripts/build_app.sh
 open dist/AutoSky.app
