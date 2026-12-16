@@ -1,0 +1,14 @@
+Sources/AutoSky/Core/CommandRouter.swift
+  h_49bb74449c4515 40-61,64-102
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "257a2468c270cc91c78361677acd8b64528b2c32",
+  "prompts": {},
+  "humans": {
+    "h_49bb74449c4515": {
+      "author": "JulianRjz <290585408+JulianRjz@users.noreply.github.com>"
+    }
+  }
+}
