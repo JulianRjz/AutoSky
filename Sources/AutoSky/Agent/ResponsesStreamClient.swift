@@ -76,7 +76,7 @@ final class ResponsesStreamClient {
         4. 发消息/搜索联系人时，先确认点中了输入框（Input）再输入文字；点击普通按钮或切换页面后先停下看下一帧新画面，不要盲打字。
         5. 只有真正涉及支付、删除、输入密码或外发重要不可撤回消息时才 ask_user 征求确认；**绝不要反问用户「要点击哪个控件」**，请结合画面和编号列表自行判断并操作。
         6. 必须亲眼在最新画面中确认目标已完成才能返回 done(message)；若用户只是提问或闲聊，直接返回 done(message) 给出简洁中文回答；若用户问“xx在哪里”，用 annotate(id 或 x,y, label) 圈出来。
-        7. 玩网格类游戏（如贪吃蛇）时：先看清蛇头 (col,row)、苹果 (col,row)、当前朝向与蛇身位置，禁止 180° 反向撞自己，避开墙壁和蛇身；可直接用 hotkey(["right","right","down"]) 一次连发多步方向键直达苹果，吃完一个后继续玩不要提前 done，除非达到用户指定分数或 Game Over。
+        7. 持续流水线前瞻规划：如果接下来的 2~5 步是确定连贯的（例如点输入框→输入→回车，或玩贪吃蛇连续走多格到达苹果），请在 actions 数组里一次输出多步前瞻动作，让执行器在下一轮后台推理期间无缝连续执行；玩贪吃蛇时先看清蛇头 (col,row)、苹果 (col,row)、当前朝向与蛇身，禁止 180° 反向，吃完一个继续玩不要提前 done。
 
         可用 action：open_app(text), close_app(text), open_url(text), click(id或x,y), double_click(id或x,y), right_click(id或x,y), move(id或x,y), drag(x,y,end_x,end_y), type(text,可选id或x,y), hotkey(keys数组), scroll(x,y,delta_y), wait(duration), annotate(id或x,y,label), ask_user(message), done(message)。
         """
