@@ -251,87 +251,54 @@ final class SkydiveAgentEngine: ObservableObject {
         }
     }
 
-    // MARK: - Continuous Pipelined Lookahead Engine (Concurrent Planner + Executor)
-
-    @MainActor
-    private final class PipelinedActionBuffer {
-        private(set) var queue: [AgentDecision] = []
-        var isExecutingAction: Bool = false
-        var lastActionType: ActionType? = nil
-        var lastActionFinishedAt: Date = .distantPast
-        var terminalMessage: String? = nil
-        var pendingAskUser: AgentDecision? = nil
-        var plannerFinished: Bool = false
-
-        var count: Int { queue.count }
-        var isEmpty: Bool { queue.isEmpty }
-        var queuedSummaries: [String] { queue.map(\.shortSummary) }
-
-        func replaceAll(with first: AgentDecision) {
-            queue = [first]
-        }
-
-        func append(_ action: AgentDecision) {
-            queue.append(action)
-        }
-
-        func popNext() -> AgentDecision? {
-            guard !queue.isEmpty else { return nil }
-            return queue.removeFirst()
-        }
-
-        func clear() {
-            queue.removeAll()
-        }
-    }
+    // MARK: - HTTP Combo Mode (/v1/responses + Keep-Alive + SSE Streaming + Codex Plan)
 
     @MainActor
     private final class HTTPRoundState {
-        var isFirstActionOfRound = true
-        var receivedSummaries: [String] = []
+        var terminalReply: String? = nil
+        var askUserDecision: AgentDecision? = nil
+        var executedSummaries: [String] = []
+        var hitRepeatGuard = false
         var clickedNonInputInBatch = false
-        var hitTerminal = false
+        var lastActionType: ActionType = .click
+        var lastWaitDuration: Double? = nil
     }
 
-    private func enqueueStreamedDecision(
-        _ decision: AgentDecision,
-        round: HTTPRoundState,
-        buffer: PipelinedActionBuffer
-    ) {
-        guard !Task.isCancelled, !isPausedFlag, !round.hitTerminal else { return }
+    private func handleStreamedDecision(_ decision: AgentDecision, state: HTTPRoundState) async {
+        guard !Task.isCancelled, !isPausedFlag, !state.hitRepeatGuard else { return }
         endWait()
 
-        // Guard against blind typing right after clicking a non-Input button/tab in the same batch
-        if round.clickedNonInputInBatch && decision.action == .type && decision.elementId == nil && decision.x == nil {
+        // Guard against blind typing right after clicking a non-Input button/tab
+        if state.clickedNonInputInBatch && decision.action == .type && decision.elementId == nil && decision.x == nil {
             return
         }
 
-        round.receivedSummaries.append(decision.shortSummary)
+        stepCount += 1
+        state.executedSummaries.append(decision.shortSummary)
+        state.lastActionType = decision.action
+        state.lastWaitDuration = decision.duration
 
         switch decision.action {
         case .done:
-            round.hitTerminal = true
-            buffer.clear()
-            buffer.terminalMessage = decision.message ?? (decision.thought.isEmpty ? "任务已完成" : decision.thought)
+            state.terminalReply = decision.message ?? (decision.thought.isEmpty ? "任务已完成" : decision.thought)
         case .askUser:
-            round.hitTerminal = true
-            buffer.clear()
-            buffer.pendingAskUser = decision
+            state.askUserDecision = decision
+        case .wait:
+            status = .acting("等待界面响应")
+            let sec = max(0.15, min(3.0, decision.duration ?? 0.4))
+            try? await Task.sleep(nanoseconds: UInt64(sec * 1_000_000_000))
         default:
             if decision.action == .click {
                 if let eid = decision.elementId,
                    let node = AccessibilityTreeService.shared.element(forId: eid),
                    node.role != "Input" {
-                    round.clickedNonInputInBatch = true
+                    state.clickedNonInputInBatch = true
                 }
             }
-            // Speculative Replan: the first fresh action from a new round preempts any stale leftover queue
-            if round.isFirstActionOfRound {
-                round.isFirstActionOfRound = false
-                buffer.replaceAll(with: decision)
-            } else {
-                buffer.append(decision)
-            }
+            historySummaries.append(decision.shortSummary)
+            await previewAndExecute(decision, screenSize: lastKnownScreenSize)
+            let settleMs: UInt64 = (decision.action == .openApp || decision.action == .openURL) ? 450 : 120
+            try? await Task.sleep(nanoseconds: settleMs * 1_000_000)
         }
     }
 
@@ -379,53 +346,7 @@ final class SkydiveAgentEngine: ObservableObject {
             return
         }
 
-        let buffer = PipelinedActionBuffer()
-
-        // Concurrent Executor Task: drains `buffer.queue` continuously without waiting for the next planner round!
-        let executorTask = Task { @MainActor [weak self] in
-            guard let self else { return }
-            while !Task.isCancelled && !self.isPausedFlag {
-                if buffer.terminalMessage != nil || buffer.pendingAskUser != nil {
-                    break
-                }
-                if let decision = buffer.popNext() {
-                    guard self.stepCount < config.maxSteps else {
-                        self.pauseExecution(reason: "已达到最大步数限制（\(config.maxSteps) 步），已自动暂停。")
-                        break
-                    }
-                    buffer.isExecutingAction = true
-                    self.stepCount += 1
-                    buffer.lastActionType = decision.action
-
-                    if decision.action == .wait {
-                        self.status = .acting("等待界面响应")
-                        let sec = max(0.15, min(3.0, decision.duration ?? 0.4))
-                        try? await Task.sleep(nanoseconds: UInt64(sec * 1_000_000_000))
-                    } else {
-                        self.historySummaries.append(decision.shortSummary)
-                        await self.previewAndExecute(decision, screenSize: self.lastKnownScreenSize)
-                        let settleMs: UInt64
-                        switch decision.action {
-                        case .openApp, .openURL: settleMs = 450
-                        case .hotkey: settleMs = 110
-                        default: settleMs = 100
-                        }
-                        try? await Task.sleep(nanoseconds: settleMs * 1_000_000)
-                    }
-
-                    buffer.isExecutingAction = false
-                    buffer.lastActionFinishedAt = Date()
-                    LiveScreenStreamService.shared.requestImmediateFrame()
-                } else {
-                    if buffer.plannerFinished { break }
-                    try? await Task.sleep(nanoseconds: 25_000_000)
-                }
-            }
-        }
-
         defer {
-            buffer.plannerFinished = true
-            executorTask.cancel()
             endWait()
             let previousStop = stopCaptureTask
             stopCaptureTask = Task {
@@ -434,39 +355,17 @@ final class SkydiveAgentEngine: ObservableObject {
             }
         }
 
+        var lastActionFinishedAt = Date.distantPast
         var isFirstRoundOfThisGoal = true
 
-        // Continuous Planner Loop: overlaps next-round vision planning with in-flight action execution!
         while !Task.isCancelled && !isPausedFlag {
             guard stepCount < config.maxSteps else {
                 pauseExecution(reason: "已达到最大步数限制（\(config.maxSteps) 步），已自动暂停。")
                 return
             }
 
-            // Pace lookahead: start planning the next batch as soon as <= 2 actions remain in queue (or user interjected)
-            while !Task.isCancelled && !isPausedFlag && pendingInterjection == nil && buffer.count > 2 {
-                try? await Task.sleep(nanoseconds: 40_000_000)
-            }
-            guard !Task.isCancelled && !isPausedFlag else { return }
-
-            // If user interjected mid-flight, clear stale queued actions immediately
-            if pendingInterjection != nil {
-                buffer.clear()
-            }
-
-            // Give newly opened apps/URLs a brief moment to appear if executor just finished opening one
-            if !isFirstRoundOfThisGoal && buffer.isEmpty && !buffer.isExecutingAction &&
-                (buffer.lastActionType == .openApp || buffer.lastActionType == .openURL) {
-                let elapsed = Date().timeIntervalSince(buffer.lastActionFinishedAt)
-                if elapsed < 0.25 {
-                    try? await Task.sleep(nanoseconds: UInt64((0.25 - elapsed) * 1_000_000_000))
-                }
-            }
-
             // 1. Lock authoritative Set-of-Mark IDs FIRST so image badges & click lookup match 1:1
-            if !buffer.isExecutingAction && buffer.isEmpty {
-                status = .capturing
-            }
+            status = .capturing
             let tree = config.useAccessibilityTree
                 ? AccessibilityTreeService.shared.captureFrontmostSummary(
                     screenSize: lastKnownScreenSize,
@@ -474,10 +373,10 @@ final class SkydiveAgentEngine: ObservableObject {
                 )
                 : ""
 
-            // 2. Capture fresh frame immediately (non-blocking against executor)
-            let cutoff = max(buffer.lastActionFinishedAt, Date().addingTimeInterval(-0.08))
+            // 2. Capture fresh frame (SCStream with static-desktop ScreenCaptureService fallback)
+            let cutoff = max(lastActionFinishedAt, Date().addingTimeInterval(-0.05))
             LiveScreenStreamService.shared.requestImmediateFrame()
-            let frames = await LiveScreenStreamService.shared.waitForFreshFrame(after: cutoff, timeoutSeconds: 0.22)
+            let frames = await LiveScreenStreamService.shared.waitForFreshFrame(after: cutoff, timeoutSeconds: 0.28)
             guard !Task.isCancelled && !isPausedFlag else { return }
 
             let frameBase64: String
@@ -500,7 +399,7 @@ final class SkydiveAgentEngine: ObservableObject {
 
             guard !Task.isCancelled && !isPausedFlag else { return }
 
-            // 3. Build lookahead prompt including both executed history AND currently queued in-flight actions
+            // 3. Build concise incremental prompt (server retains full history via previous_response_id!)
             var prompt: String
             if let change = pendingInterjection, !change.isEmpty {
                 prompt = "【用户最新纠偏优先】：\(change)"
@@ -508,25 +407,17 @@ final class SkydiveAgentEngine: ObservableObject {
                 pendingInterjection = nil
                 isFirstRoundOfThisGoal = false
             } else if isFirstRoundOfThisGoal {
-                prompt = "任务目标：\(currentGoal)\n可一次输出 2~5 步连贯前瞻动作以保持持续操作不中断。"
+                prompt = "任务目标：\(currentGoal)"
                 isFirstRoundOfThisGoal = false
             } else {
                 let recent = historySummaries.suffix(6).joined(separator: " → ")
-                let inFlight = buffer.queuedSummaries.joined(separator: " → ")
-                if inFlight.isEmpty {
-                    prompt = "总目标：\(currentGoal)\n已执行：\(recent)\n请对照最新画面核实结果：已完成则返回 done，否则继续规划接下来 2~5 步连贯动作。"
-                } else {
-                    prompt = "总目标：\(currentGoal)\n已执行：\(recent)\n后台正在连续执行中：\(inFlight)\n请基于最新画面预判紧接其后的 2~5 步动作（不要重复已在执行的步骤）；若画面已达成目标则返回 done。"
-                }
+                prompt = "总目标：\(currentGoal)\n已执行：\(recent)\n请对照最新画面核实结果：已完成则返回 done，否则继续下一步。"
             }
 
-            if !buffer.isExecutingAction && buffer.isEmpty {
-                status = .thinking
-            }
+            status = .thinking
             let bannerPrefix = isChatGPTPlan ? "ChatGPT Plan (\(model))" : "Responses SSE (\(model))"
-            let pipelineTag = buffer.isEmpty ? "流式规划中..." : "流水线预规划中 (队列 \(buffer.count))..."
-            OverlayState.shared.statusBanner = "\(bannerPrefix) · \(pipelineTag)"
-            beginWait("规划 \(model)")
+            OverlayState.shared.statusBanner = "\(bannerPrefix) · 流式规划中..."
+            beginWait("等待 \(model) 响应", timeoutSeconds: isChatGPTPlan ? 45 : 25)
 
             let roundState = HTTPRoundState()
 
@@ -540,7 +431,7 @@ final class SkydiveAgentEngine: ObservableObject {
                         model: config.codexModel,
                         effort: config.codexEffort
                     ) { decision in
-                        self.enqueueStreamedDecision(decision, round: roundState, buffer: buffer)
+                        await self.handleStreamedDecision(decision, state: roundState)
                     }
                 } else {
                     result = try await ResponsesStreamClient.shared.sendStatefulTurnStreaming(
@@ -552,25 +443,26 @@ final class SkydiveAgentEngine: ObservableObject {
                         apiKey: apiKey,
                         model: model
                     ) { decision in
-                        self.enqueueStreamedDecision(decision, round: roundState, buffer: buffer)
+                        await self.handleStreamedDecision(decision, state: roundState)
                     }
                 }
                 endWait()
 
-                if roundState.receivedSummaries.isEmpty && !result.plan.actions.isEmpty && !Task.isCancelled && !isPausedFlag {
+                if roundState.executedSummaries.isEmpty && !result.plan.actions.isEmpty && !Task.isCancelled && !isPausedFlag {
                     for decision in result.plan.actions {
-                        self.enqueueStreamedDecision(decision, round: roundState, buffer: buffer)
+                        await self.handleStreamedDecision(decision, state: roundState)
                     }
                 }
 
                 let thought = (result.plan.thought?.isEmpty == false ? result.plan.thought! : result.plan.actions.first?.thought) ?? ""
+                let memTag = result.usedPreviousID ? " · 记忆命中" : ""
                 let modePrefix = isChatGPTPlan ? "Codex" : "SSE"
-                let summaryText = roundState.receivedSummaries.isEmpty
+                let summaryText = roundState.executedSummaries.isEmpty
                     ? "无可执行动作"
-                    : roundState.receivedSummaries.joined(separator: " → ")
+                    : roundState.executedSummaries.joined(separator: " → ")
                 appendLog(
                     kind: .action,
-                    title: "\(modePrefix) \(model) (首动作 \(result.firstActionMs)ms) · \(summaryText)",
+                    title: "\(modePrefix) \(model) (首动作 \(result.firstActionMs)ms\(memTag)) · \(summaryText)",
                     detail: thought
                 )
             } catch {
@@ -585,9 +477,12 @@ final class SkydiveAgentEngine: ObservableObject {
 
             if Task.isCancelled || isPausedFlag { return }
 
-            if let reply = buffer.terminalMessage {
-                buffer.plannerFinished = true
-                await executorTask.value
+            if roundState.hitRepeatGuard {
+                pauseExecution(reason: "检测到重复无效动作，已自动暂停")
+                return
+            }
+
+            if let reply = roundState.terminalReply {
                 lastAssistantMessage = reply
                 status = .idle
                 OverlayState.shared.resetAll()
@@ -596,9 +491,7 @@ final class SkydiveAgentEngine: ObservableObject {
                 return
             }
 
-            if let decision = buffer.pendingAskUser {
-                buffer.plannerFinished = true
-                await executorTask.value
+            if let decision = roundState.askUserDecision {
                 let question = decision.message ?? decision.thought
                 lastAssistantMessage = question
                 status = .waitingUser(question)
@@ -613,6 +506,18 @@ final class SkydiveAgentEngine: ObservableObject {
                 appendLog(kind: .system, title: "等待确认", detail: question)
                 if config.speakResponses { SpeechService.shared.speak(question) }
                 return
+            }
+
+            lastActionFinishedAt = Date()
+            LiveScreenStreamService.shared.requestImmediateFrame()
+
+            if roundState.lastActionType != .wait {
+                let delaySec = config.fastMode ? min(0.12, config.stepDelaySeconds) : max(0.15, config.stepDelaySeconds)
+                if delaySec > 0.02 {
+                    try? await Task.sleep(nanoseconds: UInt64(delaySec * 1_000_000_000))
+                }
+            } else if let waitSec = roundState.lastWaitDuration, waitSec > 0 {
+                try? await Task.sleep(nanoseconds: UInt64(min(2.0, waitSec) * 1_000_000_000))
             }
         }
     }
