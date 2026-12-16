@@ -44,6 +44,7 @@ final class OmniRealtimeStreamClient {
     var onAudioDelta: ((String) -> Void)?
     var onSpeechStarted: (() -> Void)?
     var onSpeechStopped: (() -> Void)?
+    var onUserTranscriptDelta: ((String) -> Void)?
     var onUserTranscript: ((String) -> Void)?
     var onError: ((String) -> Void)?
     var onDisconnect: (() -> Void)?
@@ -522,12 +523,16 @@ final class OmniRealtimeStreamClient {
         let systemInstructions = Self.voiceInstructions
         var options: [String: Any] = [
             "modalities": voice ? ["text", "audio"] : ["text"],
+            "input_audio_format": "pcm16",
+            "output_audio_format": "pcm16",
+            "max_tokens": 256,
             "instructions": systemInstructions,
             "tools": Self.realtimeToolDefinitions,
             "tool_choice": "auto",
             "turn_detection": NSNull()
         ]
         if voice {
+            options["voice"] = "zhichu"
             options["turn_detection"] = ["type": "semantic_vad", "threshold": 0.45, "prefix_padding_ms": 300, "silence_duration_ms": 650] as [String: Any]
         }
         var payload: [String: Any] = ["type": "session.update", "session": options]
@@ -696,6 +701,14 @@ final class OmniRealtimeStreamClient {
 
         case "input_audio_buffer.speech_stopped":
             onSpeechStopped?()
+
+        case "conversation.item.input_audio_transcription.delta":
+            let confirmed = (json["text"] as? String) ?? ""
+            let stash = (json["stash"] as? String) ?? ""
+            let combined = (confirmed + stash).trimmingCharacters(in: .whitespacesAndNewlines)
+            if !combined.isEmpty {
+                onUserTranscriptDelta?(combined)
+            }
 
         case "conversation.item.input_audio_transcription.completed":
             if let transcript = json["transcript"] as? String {

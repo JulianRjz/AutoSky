@@ -673,6 +673,15 @@ final class SkydiveAgentEngine: ObservableObject {
             }
         }
 
+        client.onUserTranscriptDelta = { [weak self, weak client] partial in
+            Task { @MainActor in
+                guard let self, let client, self.omniRealtimeClient === client else { return }
+                guard self.isLiveVoiceStreaming else { return }
+                OverlayState.shared.statusBanner = "🎙️ \(partial)"
+                self.lastAssistantMessage = "🎙️ \(partial)"
+            }
+        }
+
         client.onUserTranscript = { [weak self, weak client] transcript in
             Task { @MainActor in
                 guard let self, let client, self.omniRealtimeClient === client else { return }
