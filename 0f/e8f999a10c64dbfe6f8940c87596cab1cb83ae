@@ -1,0 +1,20 @@
+README.md
+  h_49bb74449c4515 16
+README.zh-CN.md
+  h_49bb74449c4515 16
+Sources/AutoSky/Agent/OmniRealtimeStreamClient.swift
+  h_49bb74449c4515 3-8,10,35-37,42,149-151,266-267,269-272,275-451,511-517,699-743,798-825
+Sources/AutoSky/Agent/SkydiveAgentEngine.swift
+  h_49bb74449c4515 697-706,844-1065
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "0fe8f999a10c64dbfe6f8940c87596cab1cb83ae",
+  "prompts": {},
+  "humans": {
+    "h_49bb74449c4515": {
+      "author": "JulianRjz <290585408+JulianRjz@users.noreply.github.com>"
+    }
+  }
+}
