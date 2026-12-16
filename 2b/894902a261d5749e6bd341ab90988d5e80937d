@@ -1,0 +1,43 @@
+Sources/AutoSky/Core/GlobalHotkeyManager.swift
+  s_fb556276f381d9::t_e600b224e9590b 1-94
+Sources/AutoSky/Core/InputController.swift
+  s_fb556276f381d9::t_7bb9c1c6ff92a8 1-289
+Sources/AutoSky/Core/LiveActionQueue.swift
+  s_fb556276f381d9::t_46aa7f8c59112f 1-27
+Sources/AutoSky/Core/LiveFramePump.swift
+  s_fb556276f381d9::t_93fb7ebdba8d6f 1-113
+Sources/AutoSky/Core/RealtimeEndpoint.swift
+  s_fb556276f381d9::t_5ce6acada34e6f 1-26
+Tests/InterruptionChecks.swift
+  s_fb556276f381d9::t_b923656a1c40cc 1-56
+Tests/LiveFrameChecks.swift
+  s_fb556276f381d9::t_1d646d26e25f8a 1-103
+Tests/frame_loopback.py
+  s_fb556276f381d9::t_bbbe2508710411 1-59
+docs/Skydive技术差异.md
+  s_fb556276f381d9::t_deafc314dbaa9f 1-49
+docs/simulate_frame_timing.py
+  s_fb556276f381d9::t_f14e20f7489aa4 1-23
+scripts/build_app.sh
+  s_fb556276f381d9::t_2f624e18ed165a 1-102
+scripts/check_frames.sh
+  s_fb556276f381d9::t_7cdd2c1c88f5e2 1-8
+scripts/check_interruption.sh
+  s_fb556276f381d9::t_e95026fa06a3b1 1-7
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "2b894902a261d5749e6bd341ab90988d5e80937d",
+  "prompts": {},
+  "sessions": {
+    "s_fb556276f381d9": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2779a-5cc6-7222-8290-4ca65a8549a4",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "junzhiru-cpu <290585408+junzhiru-cpu@users.noreply.github.com>"
+    }
+  }
+}
