@@ -1,0 +1,16 @@
+Sources/AutoSky/Agent/OmniRealtimeStreamClient.swift
+  h_49bb74449c4515 47,526-528,535,705-712
+Sources/AutoSky/Agent/SkydiveAgentEngine.swift
+  h_49bb74449c4515 676-684
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "dc02194154c0ae997984fecdae67c931c4ee8fbd",
+  "prompts": {},
+  "humans": {
+    "h_49bb74449c4515": {
+      "author": "JulianRjz <290585408+JulianRjz@users.noreply.github.com>"
+    }
+  }
+}
