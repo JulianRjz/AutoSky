@@ -2,7 +2,7 @@
 
 **English** | [简体中文](README.zh-CN.md)
 
-**Native Swift / SwiftUI real-time AI desktop control assistant for macOS (macOS 14+).**
+**An open-source macOS alternative to OpenAI Skydive — native Swift / SwiftUI real-time AI desktop control assistant (macOS 14+).**
 
 AutoSky streams your screen via `ScreenCaptureKit`, reads UI structure via macOS Accessibility (`AXUIElement`) with **Set-of-Mark** visual numbering, and executes mouse/keyboard/app actions incrementally as the model streams its response.
 

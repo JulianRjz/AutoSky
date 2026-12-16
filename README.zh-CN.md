@@ -2,7 +2,7 @@
 
 [English](README.md) | **简体中文**
 
-**原生 Swift / SwiftUI 打造的 macOS 实时 AI 桌面操控助手（macOS 14+）。**
+**开源版 OpenAI Skydive — 原生 Swift / SwiftUI 打造的 macOS 实时 AI 桌面操控助手（macOS 14+）。**
 
 AutoSky 通过 `ScreenCaptureKit` 持续采集桌面画面，结合 macOS 辅助功能树（`AXUIElement`）的 **Set-of-Mark 红底标号定位**，在模型流式输出的同时逐条执行鼠标、键盘和应用操控动作。
 
