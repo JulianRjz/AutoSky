@@ -217,7 +217,7 @@ final class InputController {
         guard !rawKeys.isEmpty else { return }
 
         var flags: CGEventFlags = []
-        var mainKeyCode: CGKeyCode?
+        var keyCodes: [CGKeyCode] = []
 
         for raw in rawKeys {
             let key = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -234,13 +234,30 @@ final class InputController {
                 flags.insert(.maskSecondaryFn)
             default:
                 if let code = Self.keyCodeMap[key] {
-                    mainKeyCode = code
+                    keyCodes.append(code)
                 }
             }
         }
 
-        guard let keyCode = mainKeyCode else { return }
+        guard !keyCodes.isEmpty else { return }
 
+        // If no modifiers and multiple keys (e.g. ["right", "right", "down"]), press them sequentially!
+        if flags.isEmpty && keyCodes.count > 1 {
+            for (idx, code) in keyCodes.enumerated() {
+                guard !Task.isCancelled else { return }
+                let down = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: true)
+                let up = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: false)
+                post(down)
+                try? await Task.sleep(nanoseconds: 35_000_000)
+                post(up)
+                if idx < keyCodes.count - 1 {
+                    try? await Task.sleep(nanoseconds: 120_000_000)
+                }
+            }
+            return
+        }
+
+        let keyCode = keyCodes.last!
         let down = CGEvent(keyboardEventSource: nil, virtualKey: keyCode, keyDown: true)
         let up = CGEvent(keyboardEventSource: nil, virtualKey: keyCode, keyDown: false)
         down?.flags = flags
@@ -273,6 +290,10 @@ final class InputController {
         "forwarddelete": CGKeyCode(kVK_ForwardDelete),
         "up": CGKeyCode(kVK_UpArrow), "down": CGKeyCode(kVK_DownArrow),
         "left": CGKeyCode(kVK_LeftArrow), "right": CGKeyCode(kVK_RightArrow),
+        "arrowup": CGKeyCode(kVK_UpArrow), "arrowdown": CGKeyCode(kVK_DownArrow),
+        "arrowleft": CGKeyCode(kVK_LeftArrow), "arrowright": CGKeyCode(kVK_RightArrow),
+        "arrow_up": CGKeyCode(kVK_UpArrow), "arrow_down": CGKeyCode(kVK_DownArrow),
+        "arrow_left": CGKeyCode(kVK_LeftArrow), "arrow_right": CGKeyCode(kVK_RightArrow),
         "home": CGKeyCode(kVK_Home), "end": CGKeyCode(kVK_End),
         "pageup": CGKeyCode(kVK_PageUp), "pagedown": CGKeyCode(kVK_PageDown),
         "f1": CGKeyCode(kVK_F1), "f2": CGKeyCode(kVK_F2), "f3": CGKeyCode(kVK_F3),

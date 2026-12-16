@@ -1,0 +1,404 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>AutoSky Snake · AI Vision Arena</title>
+<style>
+  :root {
+    --bg: #0b0f17;
+    --panel: #131a26;
+    --border: rgba(255, 255, 255, 0.10);
+    --text: #f1f5f9;
+    --muted: #94a3b8;
+    --accent: #38bdf8;
+    --snake-head: #4ade80;
+    --snake-body: #22c55e;
+    --apple: #fb7185;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    min-height: 100vh;
+    background: radial-gradient(circle at 20% 10%, #162238 0%, var(--bg) 55%);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", sans-serif;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 16px;
+    padding: 20px;
+    user-select: none;
+  }
+  .header {
+    width: 560px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .dot {
+    width: 12px; height: 12px; border-radius: 50%;
+    background: var(--snake-head);
+    box-shadow: 0 0 12px var(--snake-head);
+  }
+  .brand h1 { font-size: 20px; font-weight: 700; letter-spacing: -0.3px; }
+  .brand span { font-size: 12px; color: var(--muted); font-weight: 500; }
+  .modes {
+    display: flex; gap: 6px;
+    background: var(--panel);
+    padding: 4px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+  }
+  .modes button {
+    border: none; background: transparent; color: var(--muted);
+    font-size: 12px; font-weight: 600; padding: 6px 10px;
+    border-radius: 7px; cursor: pointer; transition: all 0.15s;
+  }
+  .modes button.active {
+    background: rgba(56, 189, 248, 0.18);
+    color: var(--accent);
+  }
+  .hud {
+    width: 560px;
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 10px;
+  }
+  .stat {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .stat .label { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.4px; }
+  .stat .val { font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .stat.score .val { color: var(--snake-head); }
+  .stat.apple .val { color: var(--apple); }
+  .stat.head .val { color: var(--accent); }
+
+  .board-wrap {
+    position: relative;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 18px;
+    padding: 14px;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+  }
+  canvas { display: block; border-radius: 10px; }
+  .overlay {
+    position: absolute; inset: 14px;
+    background: rgba(11, 15, 23, 0.78);
+    backdrop-filter: blur(6px);
+    border-radius: 10px;
+    display: none;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+  }
+  .overlay.show { display: flex; }
+  .overlay h2 { font-size: 28px; color: var(--apple); }
+  .overlay p { font-size: 14px; color: var(--muted); }
+  .btn-restart {
+    background: var(--accent); color: #0b0f17;
+    border: none; border-radius: 10px;
+    padding: 10px 20px; font-size: 14px; font-weight: 700;
+    cursor: pointer;
+  }
+  .footer {
+    width: 560px;
+    display: flex;
+    justify-content: space-between;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .key-pill {
+    display: inline-block; padding: 1px 6px; border-radius: 5px;
+    background: rgba(255,255,255,0.08); color: var(--text); font-family: ui-monospace, monospace;
+  }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <div class="brand">
+    <div class="dot"></div>
+    <div>
+      <h1>AutoSky Snake</h1>
+      <span>12×12 Grid · Pure VLM Vision Benchmark</span>
+    </div>
+  </div>
+  <div class="modes">
+    <button id="mode-step" class="active" onclick="setMode('step')">AI 步进</button>
+    <button id="mode-slow" onclick="setMode('slow')">慢速 2.0s</button>
+    <button id="mode-fast" onclick="setMode('fast')">经典原速</button>
+  </div>
+</div>
+
+<div class="hud">
+  <div class="stat score"><span class="label">Score</span><span class="val" id="score">0</span></div>
+  <div class="stat head"><span class="label">Head (col,row)</span><span class="val" id="head-pos">(5, 6)</span></div>
+  <div class="stat apple"><span class="label">Apple (col,row)</span><span class="val" id="apple-pos">(9, 6)</span></div>
+  <div class="stat"><span class="label">Direction</span><span class="val" id="dir-label">RIGHT →</span></div>
+</div>
+
+<div class="board-wrap">
+  <canvas id="game" width="532" height="532"></canvas>
+  <div class="overlay" id="gameover">
+    <h2>Game Over</h2>
+    <p id="final-score">Score: 0</p>
+    <button class="btn-restart" onclick="resetGame()">按 R 或点击重新开始</button>
+  </div>
+</div>
+
+<div class="footer">
+  <span>控制：<span class="key-pill">↑</span> <span class="key-pill">↓</span> <span class="key-pill">←</span> <span class="key-pill">→</span> 或 <span class="key-pill">WASD</span></span>
+  <span id="mode-hint">AI 步进模式：每按一次方向键移动 1 格</span>
+</div>
+
+<script>
+const GRID = 12;
+const MARGIN = 26;
+const CELL = 40; // 26*2 + 12*40 = 532
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+
+let snake = [];
+let dir = { x: 1, y: 0 };
+let apple = { x: 9, y: 6 };
+let score = 0;
+let gameOver = false;
+let mode = 'step'; // 'step' | 'slow' | 'fast'
+let timer = null;
+
+function setMode(newMode) {
+  mode = newMode;
+  document.querySelectorAll('.modes button').forEach(b => b.classList.remove('active'));
+  document.getElementById('mode-' + newMode).classList.add('active');
+  const hints = {
+    step: 'AI 步进模式：每按一次方向键移动 1 格（绝不因思考超时撞墙）',
+    slow: '慢速实时模式：每 2.0 秒自动前进 1 格',
+    fast: '经典原速模式：每 0.15 秒自动前进 1 格'
+  };
+  document.getElementById('mode-hint').textContent = hints[newMode];
+  restartTimer();
+}
+
+function restartTimer() {
+  if (timer) { clearInterval(timer); timer = null; }
+  if (mode === 'slow') timer = setInterval(() => stepMove(dir), 2000);
+  if (mode === 'fast') timer = setInterval(() => stepMove(dir), 150);
+}
+
+function spawnApple() {
+  const occupied = new Set(snake.map(s => `${s.x},${s.y}`));
+  const free = [];
+  for (let x = 0; x < GRID; x++) {
+    for (let y = 0; y < GRID; y++) {
+      if (!occupied.has(`${x},${y}`)) free.push({ x, y });
+    }
+  }
+  if (free.length === 0) {
+    gameOver = true;
+    showGameOver('You Win! 满分通关');
+    return;
+  }
+  apple = free[Math.floor(Math.random() * free.length)];
+}
+
+function resetGame() {
+  snake = [{ x: 5, y: 6 }, { x: 4, y: 6 }, { x: 3, y: 6 }];
+  dir = { x: 1, y: 0 };
+  apple = { x: 9, y: 6 };
+  score = 0;
+  gameOver = false;
+  document.getElementById('gameover').classList.remove('show');
+  updateHUD();
+  draw();
+  restartTimer();
+}
+
+function showGameOver(title) {
+  document.querySelector('#gameover h2').textContent = title || 'Game Over';
+  document.getElementById('final-score').textContent = `Final Score: ${score} · Length: ${snake.length}`;
+  document.getElementById('gameover').classList.add('show');
+  if (timer) { clearInterval(timer); timer = null; }
+}
+
+function dirText(d) {
+  if (d.x === 1) return 'RIGHT →';
+  if (d.x === -1) return 'LEFT ←';
+  if (d.y === -1) return 'UP ↑';
+  return 'DOWN ↓';
+}
+
+function updateHUD() {
+  document.getElementById('score').textContent = score;
+  document.getElementById('head-pos').textContent = `(${snake[0].x}, ${snake[0].y})`;
+  document.getElementById('apple-pos').textContent = `(${apple.x}, ${apple.y})`;
+  document.getElementById('dir-label').textContent = dirText(dir);
+}
+
+function stepMove(nextDir) {
+  if (gameOver) return;
+  // Prevent 180-degree instant self-collision
+  if (snake.length > 1 && nextDir.x === -dir.x && nextDir.y === -dir.y) {
+    nextDir = dir;
+  }
+  dir = nextDir;
+  const head = { x: snake[0].x + dir.x, y: snake[0].y + dir.y };
+
+  // Wall collision
+  if (head.x < 0 || head.x >= GRID || head.y < 0 || head.y >= GRID) {
+    gameOver = true;
+    showGameOver('撞墙了 · Game Over');
+    draw();
+    return;
+  }
+  // Self collision (tail moves away unless eating)
+  const willEat = (head.x === apple.x && head.y === apple.y);
+  const bodyToCheck = willEat ? snake : snake.slice(0, -1);
+  if (bodyToCheck.some(seg => seg.x === head.x && seg.y === head.y)) {
+    gameOver = true;
+    showGameOver('撞到自己 · Game Over');
+    draw();
+    return;
+  }
+
+  snake.unshift(head);
+  if (willEat) {
+    score += 10;
+    spawnApple();
+  } else {
+    snake.pop();
+  }
+  updateHUD();
+  draw();
+}
+
+function draw() {
+  ctx.fillStyle = '#0f1623';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  // Coordinate numbers along top and left edges (0..11) for crystal-clear VLM reading
+  ctx.fillStyle = '#64748b';
+  ctx.font = '600 12px ui-monospace, SFMono-Regular, monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  for (let i = 0; i < GRID; i++) {
+    const pos = MARGIN + i * CELL + CELL / 2;
+    ctx.fillText(String(i), pos, MARGIN / 2);
+    ctx.fillText(String(i), MARGIN / 2, pos);
+  }
+
+  // Board checkerboard
+  for (let x = 0; x < GRID; x++) {
+    for (let y = 0; y < GRID; y++) {
+      ctx.fillStyle = (x + y) % 2 === 0 ? '#151f30' : '#182438';
+      ctx.fillRect(MARGIN + x * CELL, MARGIN + y * CELL, CELL, CELL);
+    }
+  }
+
+  // Subtle board border
+  ctx.strokeStyle = 'rgba(56, 189, 248, 0.35)';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(MARGIN, MARGIN, GRID * CELL, GRID * CELL);
+
+  // Draw Apple
+  const ax = MARGIN + apple.x * CELL + CELL / 2;
+  const ay = MARGIN + apple.y * CELL + CELL / 2;
+  ctx.save();
+  ctx.shadowColor = '#fb7185';
+  ctx.shadowBlur = 16;
+  ctx.fillStyle = '#f43f5e';
+  ctx.beginPath();
+  ctx.arc(ax, ay, CELL * 0.36, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+  // Apple highlight + stem
+  ctx.fillStyle = '#fda4af';
+  ctx.beginPath();
+  ctx.arc(ax - 4, ay - 4, 3.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#4ade80';
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.moveTo(ax, ay - 12);
+  ctx.lineTo(ax + 4, ay - 17);
+  ctx.stroke();
+
+  // Draw Snake
+  for (let i = snake.length - 1; i >= 0; i--) {
+    const seg = snake[i];
+    const sx = MARGIN + seg.x * CELL + 3;
+    const sy = MARGIN + seg.y * CELL + 3;
+    const size = CELL - 6;
+    const isHead = i === 0;
+
+    ctx.save();
+    if (isHead) {
+      ctx.shadowColor = '#4ade80';
+      ctx.shadowBlur = 14;
+      ctx.fillStyle = '#4ade80';
+    } else {
+      const ratio = 1 - (i / Math.max(snake.length, 1)) * 0.45;
+      ctx.fillStyle = `rgba(34, 197, 94, ${ratio.toFixed(2)})`;
+    }
+    ctx.beginPath();
+    ctx.roundRect(sx, sy, size, size, isHead ? 10 : 7);
+    ctx.fill();
+    ctx.restore();
+
+    if (isHead) {
+      // Eyes facing current direction
+      ctx.fillStyle = '#0b0f17';
+      const cx = MARGIN + seg.x * CELL + CELL / 2;
+      const cy = MARGIN + seg.y * CELL + CELL / 2;
+      const ex = dir.x * 7;
+      const ey = dir.y * 7;
+      const px = dir.y === 0 ? 0 : 6;
+      const py = dir.x === 0 ? 0 : 6;
+      ctx.beginPath();
+      ctx.arc(cx + ex + px, cy + ey + py, 3, 0, Math.PI * 2);
+      ctx.arc(cx + ex - px, cy + ey - py, 3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+}
+
+document.addEventListener('keydown', (e) => {
+  const k = e.key.toLowerCase();
+  if (k === 'r' && gameOver) { resetGame(); return; }
+  const map = {
+    arrowup: { x: 0, y: -1 }, w: { x: 0, y: -1 },
+    arrowdown: { x: 0, y: 1 }, s: { x: 0, y: 1 },
+    arrowleft: { x: -1, y: 0 }, a: { x: -1, y: 0 },
+    arrowright: { x: 1, y: 0 }, d: { x: 1, y: 0 },
+  };
+  const next = map[k];
+  if (!next) return;
+  e.preventDefault();
+  if (mode === 'step') {
+    stepMove(next);
+  } else {
+    if (snake.length === 1 || !(next.x === -dir.x && next.y === -dir.y)) {
+      dir = next;
+      updateHUD();
+      draw();
+    }
+  }
+});
+
+resetGame();
+</script>
+</body>
+</html>
