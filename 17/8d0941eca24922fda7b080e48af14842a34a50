@@ -1,0 +1,18 @@
+Sources/AutoSky/Agent/ResponsesStreamClient.swift
+  h_49bb74449c4515 79
+Sources/AutoSky/Core/InputController.swift
+  h_49bb74449c4515 220,237,242,244-260,293-296
+demo/snake.html
+  h_49bb74449c4515 1-404
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "178d0941eca24922fda7b080e48af14842a34a50",
+  "prompts": {},
+  "humans": {
+    "h_49bb74449c4515": {
+      "author": "JulianRjz <290585408+JulianRjz@users.noreply.github.com>"
+    }
+  }
+}
