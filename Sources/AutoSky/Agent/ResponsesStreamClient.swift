@@ -194,7 +194,7 @@ final class ResponsesStreamClient {
 
         let url: URL
         var payload: [String: Any]
-        let maxTokens = planningEffort == .none ? 1500 : (planningEffort == .low ? 2500 : 4096)
+        let maxTokens = 32768
 
         if useChatCompletions {
             guard let chatURL = Self.chatCompletionsURL(from: baseURL) else {
@@ -350,6 +350,10 @@ final class ResponsesStreamClient {
                 }
                 if body.contains("reasoning") && adapted.removeValue(forKey: "reasoning") != nil {
                     changed = true
+                }
+                if (body.contains("max_tokens") || body.contains("max_output_tokens")) {
+                    if adapted.removeValue(forKey: "max_tokens") != nil { changed = true }
+                    if adapted.removeValue(forKey: "max_output_tokens") != nil { changed = true }
                 }
                 if changed {
                     return try await streamRequest(payload: adapted, url: url, apiKey: apiKey, allowRetry: false, onDelta: onDelta)
