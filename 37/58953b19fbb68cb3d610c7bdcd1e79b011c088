@@ -1,0 +1,16 @@
+Sources/AutoSky/Agent/ResponsesStreamClient.swift
+  h_49bb74449c4515 197
+Sources/AutoSky/Core/CommandRouter.swift
+  h_49bb74449c4515 62-73
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "3758953b19fbb68cb3d610c7bdcd1e79b011c088",
+  "prompts": {},
+  "humans": {
+    "h_49bb74449c4515": {
+      "author": "JulianRjz <290585408+JulianRjz@users.noreply.github.com>"
+    }
+  }
+}
