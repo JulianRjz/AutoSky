@@ -1,0 +1,20 @@
+Sources/AutoSky/Agent/ResponsesStreamClient.swift
+  h_49bb74449c4515 80-81,83
+Sources/AutoSky/Agent/SkydiveAgentEngine.swift
+  h_49bb74449c4515 1263-1265
+Sources/AutoSky/Core/InputController.swift
+  h_49bb74449c4515 158,161-194
+Sources/AutoSky/Models/AgentAction.swift
+  h_49bb74449c4515 69,123-143
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "a020dd5d248b5fc0b29f4fa1375fd5492a626f55",
+  "prompts": {},
+  "humans": {
+    "h_49bb74449c4515": {
+      "author": "JulianRjz <290585408+JulianRjz@users.noreply.github.com>"
+    }
+  }
+}
