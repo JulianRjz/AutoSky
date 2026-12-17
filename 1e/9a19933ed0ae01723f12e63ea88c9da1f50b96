@@ -1,0 +1,30 @@
+README.md
+  h_49bb74449c4515 105
+README.zh-CN.md
+  h_49bb74449c4515 105
+Sources/AutoSky/Agent/SkydiveAgentEngine.swift
+  h_49bb74449c4515 186,547-549,566-568
+Sources/AutoSky/AutoSkyApp.swift
+  h_49bb74449c4515 41-50,96,116-119
+Sources/AutoSky/Core/GlobalHotkeyManager.swift
+  h_49bb74449c4515 17,93-100
+Sources/AutoSky/Core/SpeechService.swift
+  h_49bb74449c4515 6,10-11,19-23,25-28,30-34,36,40-77,87,94,98,117,126-130,132,136-138,141-148,155-168,170-182,198-213,217-225,227-276,279-386
+Sources/AutoSky/Models/AppConfig.swift
+  h_49bb74449c4515 4-17,100-117,182,185-192
+Sources/AutoSky/UI/FloatingHUDView.swift
+  h_49bb74449c4515 263-264,296-301,339-352,396-407,475-476,480,540,543,545,549,822,826-830
+Sources/AutoSky/UI/SettingsView.swift
+  h_49bb74449c4515 2,244-259,261-306,357-366
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "1e9a19933ed0ae01723f12e63ea88c9da1f50b96",
+  "prompts": {},
+  "humans": {
+    "h_49bb74449c4515": {
+      "author": "JulianRjz <290585408+JulianRjz@users.noreply.github.com>"
+    }
+  }
+}
