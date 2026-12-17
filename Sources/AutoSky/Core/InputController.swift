@@ -155,19 +155,43 @@ final class InputController {
         guard !Task.isCancelled else { return }
         if let point = point {
             move(to: point)
-            try? await Task.sleep(nanoseconds: 25_000_000)
+            try? await Task.sleep(nanoseconds: 30_000_000)
         }
         guard !Task.isCancelled else { return }
-        let clamped = Int32(max(-40, min(40, deltaY)))
-        if let event = CGEvent(
-            scrollWheelEvent2Source: nil,
-            units: .line,
-            wheelCount: 1,
-            wheel1: clamped,
-            wheel2: 0,
-            wheel3: 0
-        ) {
-            post(event)
+        // Normalize both line-scale values (e.g. -8 / +8) and pixel-scale values (e.g. -300 / +300)
+        // into reliable macOS scroll bursts: negative = scroll down, positive = scroll up.
+        let sign: Int32 = deltaY >= 0 ? 1 : -1
+        let rawAbs = abs(deltaY)
+        let totalLines: Int
+        if rawAbs == 0 {
+            totalLines = 8
+        } else if rawAbs > 50 {
+            // Model passed pixel-style delta (e.g. 300px) -> map to ~12..24 lines
+            totalLines = max(8, min(28, rawAbs / 25))
+        } else {
+            totalLines = max(4, min(28, rawAbs))
+        }
+
+        // Send in smooth multi-tick bursts so Chrome, Safari, Electron, Word, and Finder all scroll reliably.
+        let stepLines = 3
+        var remaining = totalLines
+        while remaining > 0 {
+            guard !Task.isCancelled else { return }
+            let chunk = Int32(min(stepLines, remaining)) * sign
+            remaining -= min(stepLines, remaining)
+            if let event = CGEvent(
+                scrollWheelEvent2Source: nil,
+                units: .line,
+                wheelCount: 1,
+                wheel1: chunk,
+                wheel2: 0,
+                wheel3: 0
+            ) {
+                post(event)
+            }
+            if remaining > 0 {
+                try? await Task.sleep(nanoseconds: 18_000_000)
+            }
         }
     }
 

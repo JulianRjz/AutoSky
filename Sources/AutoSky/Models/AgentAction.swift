@@ -66,7 +66,7 @@ struct AgentDecision: Codable {
 
     enum CodingKeys: String, CodingKey {
         case thought, action, x, y, text, keys, duration, label, box, message
-        case url, app
+        case url, app, direction, dy, delta, amount
         case elementId = "element_id"
         case shortId = "id"
         case endX = "end_x"
@@ -120,7 +120,27 @@ struct AgentDecision: Codable {
             ?? (try? c.decode(String.self, forKey: .url))
             ?? (try? c.decode(String.self, forKey: .app))
         self.keys = try? c.decode([String].self, forKey: .keys)
-        self.deltaY = try? c.decode(Int.self, forKey: .deltaY)
+        var rawDelta: Int? = try? c.decode(Int.self, forKey: .deltaY)
+        if rawDelta == nil, let d = try? c.decode(Double.self, forKey: .deltaY) { rawDelta = Int(d.rounded()) }
+        if rawDelta == nil { rawDelta = try? c.decode(Int.self, forKey: .dy) }
+        if rawDelta == nil, let d = try? c.decode(Double.self, forKey: .dy) { rawDelta = Int(d.rounded()) }
+        if rawDelta == nil { rawDelta = try? c.decode(Int.self, forKey: .delta) }
+        if rawDelta == nil { rawDelta = try? c.decode(Int.self, forKey: .amount) }
+        let dirStr = (try? c.decode(String.self, forKey: .direction))?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+        if let dir = dirStr {
+            let mag = max(1, abs(rawDelta ?? 8))
+            if dir == "down" || dir == "向下" || dir == "下" {
+                self.deltaY = -mag
+            } else if dir == "up" || dir == "向上" || dir == "上" {
+                self.deltaY = mag
+            } else {
+                self.deltaY = rawDelta
+            }
+        } else {
+            self.deltaY = rawDelta
+        }
         self.duration = try? c.decode(Double.self, forKey: .duration)
         self.label = try? c.decode(String.self, forKey: .label)
         self.box = try? c.decode(NormalizedBox.self, forKey: .box)

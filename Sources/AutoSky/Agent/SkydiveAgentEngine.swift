@@ -1260,7 +1260,9 @@ final class SkydiveAgentEngine: ObservableObject {
                 }
             }
         case .scroll:
-            await controller.scroll(at: point, deltaY: decision.deltaY ?? -5)
+            let scrollPoint = point ?? CGPoint(x: screenSize.width * 0.5, y: screenSize.height * 0.5)
+            await restoreExternalAppFocusIfNeeded()
+            await controller.scroll(at: scrollPoint, deltaY: decision.deltaY ?? -8)
         case .openApp:
             if let appName = (decision.text ?? decision.label)?.trimmingCharacters(in: .whitespacesAndNewlines),
                !appName.isEmpty {
