@@ -8,9 +8,9 @@ final class FloatingHUDViewModel: ObservableObject {
 
     var targetSize: CGSize {
         if !isExpanded {
-            return CGSize(width: 116, height: 116)
+            return CGSize(width: 64, height: 64)
         }
-        return CGSize(width: 544, height: showLogs ? 364 : 124)
+        return CGSize(width: 520, height: showLogs ? 336 : 96)
     }
 }
 
@@ -49,39 +49,25 @@ struct SkydiveOrbView: View {
     var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { context in
             let t = context.date.timeIntervalSinceReferenceDate
-            let breatheScale = 1.0 + 0.08 * sin(t * (isActiveMotion ? 4.2 : 2.0))
+            let breatheScale = 1.0 + 0.03 * sin(t * (isActiveMotion ? 4.2 : 2.0))
             let spinDegrees = (t * 140.0).truncatingRemainder(dividingBy: 360.0)
 
             ZStack {
-                // Outer breathing aura (fades completely to transparent well inside panel bounds)
-                Circle()
-                    .fill(
-                        RadialGradient(
-                            colors: [primaryColor.opacity(isActiveMotion ? 0.40 : 0.22), primaryColor.opacity(0.05), .clear],
-                            center: .center,
-                            startRadius: size * 0.25,
-                            endRadius: size * 0.72
-                        )
-                    )
-                    .frame(width: size * 1.48, height: size * 1.48)
-                    .scaleEffect(breatheScale)
-
                 // Rotating luminous energy ring when active
                 if isActiveMotion {
                     Circle()
                         .stroke(
                             AngularGradient(
-                                colors: [primaryColor, secondaryColor, .white.opacity(0.85), primaryColor],
+                                colors: [primaryColor, secondaryColor, .white.opacity(0.9), primaryColor],
                                 center: .center
                             ),
                             lineWidth: max(2.0, size * 0.065)
                         )
-                        .frame(width: size * 1.06, height: size * 1.06)
+                        .frame(width: size * 1.12, height: size * 1.12)
                         .rotationEffect(.degrees(spinDegrees))
-                        .opacity(0.92)
                 }
 
-                // Core translucent 3D orb body
+                // Core translucent 3D orb body (no outer shadow or aura)
                 Circle()
                     .fill(
                         LinearGradient(
@@ -91,6 +77,7 @@ struct SkydiveOrbView: View {
                         )
                     )
                     .frame(width: size, height: size)
+                    .scaleEffect(breatheScale)
                     .overlay(
                         Circle()
                             .fill(
@@ -101,25 +88,25 @@ struct SkydiveOrbView: View {
                                     endRadius: size * 0.55
                                 )
                             )
+                            .scaleEffect(breatheScale)
                     )
                     .overlay(
                         Circle()
                             .strokeBorder(
                                 LinearGradient(
-                                    colors: [.white.opacity(0.75), .white.opacity(0.12)],
+                                    colors: [.white.opacity(0.8), .white.opacity(0.15)],
                                     startPoint: .topLeading,
                                     endPoint: .bottomTrailing
                                 ),
                                 lineWidth: 1.2
                             )
+                            .scaleEffect(breatheScale)
                     )
-                    .shadow(color: primaryColor.opacity(0.38), radius: size * 0.18, x: 0, y: 3)
 
                 // Minimal center glyph
                 Image(systemName: centerIcon)
                     .font(.system(size: size * 0.36, weight: .semibold))
                     .foregroundStyle(.white.opacity(0.95))
-                    .shadow(color: .black.opacity(0.18), radius: 2, y: 1)
             }
         }
     }
@@ -194,7 +181,7 @@ struct FloatingHUDView: View {
             }
             .help("点击展开 AutoSky (⌘⇧K) · 拖拽移动位置")
         }
-        .frame(width: 116, height: 116)
+        .frame(width: 64, height: 64)
         .background(Color.clear)
     }
 
@@ -444,8 +431,7 @@ struct FloatingHUDView: View {
                     lineWidth: 1.1
                 )
         )
-        .shadow(color: .black.opacity(0.20), radius: 12, x: 0, y: 5)
-        .padding(18)
+        .padding(4)
         .background(Color.clear)
         .onChange(of: speech.transcript) { _, newValue in
             if speech.isListening && !newValue.isEmpty {
