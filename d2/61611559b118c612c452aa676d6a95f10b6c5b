@@ -1,0 +1,14 @@
+Sources/AutoSky/UI/SettingsView.swift
+  h_49bb74449c4515 138,146-151
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "d261611559b118c612c452aa676d6a95f10b6c5b",
+  "prompts": {},
+  "humans": {
+    "h_49bb74449c4515": {
+      "author": "JulianRjz <290585408+JulianRjz@users.noreply.github.com>"
+    }
+  }
+}
