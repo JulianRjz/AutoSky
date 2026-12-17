@@ -2,6 +2,7 @@ import Foundation
 import Combine
 
 enum PlanningEffort: String, CaseIterable, Identifiable {
+    case adaptive = "adaptive"
     case none = "none"
     case low = "low"
     case medium = "medium"
@@ -10,8 +11,9 @@ enum PlanningEffort: String, CaseIterable, Identifiable {
 
     var label: String {
         switch self {
-        case .none: return "极速（无思考）"
-        case .low: return "标准规划（推荐）"
+        case .adaptive: return "快慢双模（推荐）"
+        case .none: return "极速（全程无思考）"
+        case .low: return "标准规划（低思考）"
         case .medium: return "深度规划（复杂任务）"
         }
     }
@@ -172,8 +174,8 @@ final class AppConfig: ObservableObject {
         self.httpModel = defaults.string(forKey: "autosky.httpModel") ?? "gpt-4.1"
         let savedProto = defaults.string(forKey: "autosky.httpAPIProtocol") ?? HTTPAPIProtocol.auto.rawValue
         self.httpAPIProtocol = HTTPAPIProtocol(rawValue: savedProto) ?? .auto
-        let savedEffort = defaults.string(forKey: "autosky.planningEffort") ?? PlanningEffort.low.rawValue
-        self.planningEffort = PlanningEffort(rawValue: savedEffort) ?? .low
+        let savedEffort = defaults.string(forKey: "autosky.planningEffort") ?? PlanningEffort.adaptive.rawValue
+        self.planningEffort = PlanningEffort(rawValue: savedEffort) ?? .adaptive
         self.codexModel = defaults.string(forKey: "autosky.codexModel") ?? ""
         self.codexEffort = defaults.string(forKey: "autosky.codexEffort") ?? "low"
 

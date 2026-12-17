@@ -72,7 +72,7 @@ final class ResponsesStreamClient {
         【任务拆解与精准定位规则】：
         0. **长程规划清单（plan）**：遇到多步骤或创作类任务（如画 UI 设计稿、填复杂表单、跨应用流程）时，第 1 轮必须在 `plan` 数组中拆解出完整有序的子任务清单（`[ ]` 待做、`[x]` 已完成），后续每轮对照最新画面更新清单勾选进度。**严格忠实于用户要求的每个细节，绝不擅自改成无关内容；清单中只要还有 `[ ]` 未完成项，严禁提前返回 done！**（简单单步任务可省略 `plan`。）
         1. 画面上可点击的按钮、输入框、网页链接左上角都标有红底白字编号（1、2、3…），并且附带了对应的编号控件列表。点击/输入/高亮时**务必优先传 "id": 编号**（零像素偏差！）。
-        2. 只有目标没有红色编号时，才对照画面边缘的 0~1000 坐标刻度网格传 "x","y"。
+        2. 只有目标没有红色编号时，才对照画面边缘的 0~1000 坐标刻度网格传 "x","y"。画面上的红色十字准星标记了上一步鼠标点击/落点位置，若发现偏离目标请直接修正坐标或改用红色编号。
         3. 网页搜索或访问网站优先直接用 open_url（如 https://www.google.com/search?q=关键词）；打开或关闭本地应用直接用 open_app / close_app（如 Safari、Firefox、Google Chrome、微信、访达），不要用 Spotlight 敲字，也不要反复按 Cmd+Q。
         4. 发消息/搜索联系人时，先确认点中了输入框（Input）再输入文字；点击普通按钮或切换页面后先停下看下一帧新画面，不要盲打字。
         5. 只有真正涉及支付、删除、输入密码或外发重要不可撤回消息时才 ask_user 征求确认；**绝不要反问用户「要点击哪个控件」**，请结合画面和编号列表自行判断并操作。
@@ -196,6 +196,8 @@ final class ResponsesStreamClient {
         var payload: [String: Any]
         let maxTokens = 32768
 
+        let resolvedEffort: PlanningEffort = (planningEffort == .adaptive) ? .low : planningEffort
+
         if useChatCompletions {
             guard let chatURL = Self.chatCompletionsURL(from: baseURL) else {
                 throw ResponsesAPIError.invalidURL
@@ -222,7 +224,7 @@ final class ResponsesStreamClient {
                     ]
                 ]
             ]
-            if planningEffort == .none && (lowerModel.contains("qwen") || lowerModel.contains("omni")) {
+            if resolvedEffort == .none && (lowerModel.contains("qwen") || lowerModel.contains("omni")) {
                 payload["enable_thinking"] = false
             }
         } else {
@@ -235,7 +237,7 @@ final class ResponsesStreamClient {
                 "stream": true,
                 "instructions": systemInstructions,
                 "max_output_tokens": maxTokens,
-                "reasoning": ["effort": planningEffort.rawValue],
+                "reasoning": ["effort": resolvedEffort.rawValue],
                 "input": [
                     [
                         "role": "user",
@@ -349,6 +351,9 @@ final class ResponsesStreamClient {
                     changed = true
                 }
                 if body.contains("reasoning") && adapted.removeValue(forKey: "reasoning") != nil {
+                    changed = true
+                }
+                if body.contains("enable_thinking") && adapted.removeValue(forKey: "enable_thinking") != nil {
                     changed = true
                 }
                 if (body.contains("max_tokens") || body.contains("max_output_tokens")) {

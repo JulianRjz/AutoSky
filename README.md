@@ -1,10 +1,18 @@
 # AutoSky
 
+<p>
+  <a href="https://github.com/JulianRjz/AutoSky/releases/latest/download/AutoSky-macOS-arm64.dmg"><img src="https://img.shields.io/badge/Download-macOS%2014%2B%20(.dmg)-0ea5e9?style=flat-square&logo=apple&logoColor=white" alt="macOS App (.dmg)" /></a>
+  <img src="https://img.shields.io/badge/100%25%20Native-Swift%20%2F%20SwiftUI-f97316?style=flat-square&logo=swift&logoColor=white" alt="Pure Native Swift" />
+  <img src="https://img.shields.io/badge/Zero%20Python-Single%20App%20Binary-10b981?style=flat-square" alt="Zero Python" />
+  <img src="https://img.shields.io/badge/ChatGPT%20Plan-No%20API%20Key-7c3aed?style=flat-square" alt="ChatGPT Plan" />
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-475569?style=flat-square" alt="MIT License" /></a>
+</p>
+
 **English** | [简体中文](README.zh-CN.md)
 
-**An open-source macOS alternative to OpenAI Skydive — native Swift / SwiftUI real-time AI desktop control assistant (macOS 14+).**
+**An open-source macOS alternative to OpenAI Skydive — 100% native Swift / SwiftUI real-time AI desktop control assistant (macOS 14+, zero Python runtime).**
 
-AutoSky streams your screen via `ScreenCaptureKit`, reads UI structure via macOS Accessibility (`AXUIElement`) with **Set-of-Mark** visual numbering, and executes mouse/keyboard/app actions incrementally as the model streams its response.
+AutoSky streams your screen via `ScreenCaptureKit`, reads UI structure via macOS Accessibility (`AXUIElement`) with **Set-of-Mark** visual numbering and **red-crosshair closed-loop feedback**, switches dynamically between **Fast-Action & Slow-Planning**, and executes mouse/keyboard/app actions incrementally as the model streams its response.
 
 ---
 
@@ -14,12 +22,15 @@ AutoSky streams your screen via `ScreenCaptureKit`, reads UI structure via macOS
   1. **HTTP Responses SSE** — Works with OpenAI `/v1/responses` or any OpenAI-compatible `/v1/chat/completions` vision model (`gpt-4.1`, Qwen-VL/Omni, etc.) with Keep-Alive connection reuse and incremental action streaming (`ResponsesActionExtractor`).
   2. **ChatGPT Plan (No API Key)** — Reuses your locally signed-in Codex CLI (`codex login`) via a locked-down `codex app-server` JSON-RPC subprocess (read-only sandbox, shell/MCP/web search disabled).
   3. **Qwen Omni Realtime (Full-Duplex WebSocket + Tool Calling)** — Continuous 1 FPS screen stream + 16 kHz PCM16 microphone capture + 24 kHz audio playback with native Realtime Function Calling (`session.update` tools → `function_call` → `function_call_output` loop), barge-in, and echo suppression.
-- **Set-of-Mark Grounding (Zero Pixel Drift)**
+- **Adaptive Fast-Action / Slow-Planning Dual Mode**
+  - Uses `low` reasoning effort on initial task decomposition, user interjections, and completion verification (with a live Plan-Act checklist & premature-`done` guard), then automatically switches to `none` (no-thinking) for ultra-fast intermediate execution rounds.
+- **Set-of-Mark Grounding + Red-Crosshair Closed-Loop Feedback**
   - Deep macOS Accessibility traversal (including Chrome/Firefox/Electron web DOM via `AXEnhancedUserInterface`) assigns numbered `[1..50]` red badges onto outgoing frames and resolves clicks/typing directly to exact screen coordinates.
+  - Every outgoing frame automatically draws a crisp **red crosshair** at the previous pointer landing point so the vision model can instantly verify and self-correct any coordinate offset.
 - **Native macOS Integration**
   - `ScreenCaptureKit` continuous live capture (`1280px`, `detail: high`) with static-desktop fallback.
   - Smart native `open_app` / `close_app` / `open_url` with localized macOS app display name resolution and graceful `NSRunningApplication.terminate()`.
-  - Floating SwiftUI HUD capsule (`⌘⇧K`) + full-screen visual action annotations + physical mouse override (moving your mouse pauses AI immediately).
+  - Skydive-inspired **60fps fluid liquid-plasma floating orb** (`⌘⇧K`) that morphs into an expandable Plan-Act HUD capsule + full-screen visual action annotations + physical mouse override (moving your mouse pauses AI immediately).
   - Self-termination guard so `⌘Q` actions never accidentally quit AutoSky itself.
 - **Stable Local Code Signing**
   - `scripts/build_app.sh` pins a local code-signing identity (`.autosky-signing-identity`) so macOS Screen Recording & Accessibility permissions persist across rebuilds.
@@ -54,7 +65,13 @@ AutoSky eliminates these overheads with a native Swift `ScreenCaptureKit` live b
 
 ## Quick Start
 
-### 1. Build & Launch
+### Option 1 · Download `.dmg` Installer (Apple Silicon, macOS 14+)
+
+Download [**`AutoSky-macOS-arm64.dmg`**](https://github.com/JulianRjz/AutoSky/releases/latest/download/AutoSky-macOS-arm64.dmg) from [GitHub Releases](https://github.com/JulianRjz/AutoSky/releases/latest), drag `AutoSky.app` into **Applications**, and launch it.
+
+> If macOS Gatekeeper prompts on first launch for an unnotarized open-source build, right-click `AutoSky.app` → **Open** (or run `xattr -dr com.apple.quarantine /Applications/AutoSky.app`).
+
+### Option 2 · Build & Launch from Source
 
 ```bash
 git clone https://github.com/JulianRjz/AutoSky.git
@@ -63,7 +80,7 @@ cd AutoSky
 open dist/AutoSky.app
 ```
 
-> **Note:** Stop any running `AutoSky` instance (`pkill -x AutoSky`) before rebuilding with `./scripts/build_app.sh`.
+> **Note:** Stop any running `AutoSky` instance (`pkill -x AutoSky`) before rebuilding with `./scripts/build_app.sh`. Run `./scripts/package_dmg.sh` to create a distributable `.dmg`.
 
 ### 2. Grant macOS Permissions
 

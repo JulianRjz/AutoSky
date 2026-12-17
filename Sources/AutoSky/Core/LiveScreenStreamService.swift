@@ -248,7 +248,26 @@ final class LiveScreenStreamService: NSObject, ObservableObject {
         return (mutableData as Data, cgImage.width, cgImage.height)
     }
 
-    static func drawCoordinateGrid(on source: CGImage, taggedElements: [AXInteractiveNode] = []) -> CGImage? {
+    private static let pointerLock = NSLock()
+    private static var lastPointerNormPoint: CGPoint? = nil
+
+    static func setLastPointerNormPoint(_ point: CGPoint?) {
+        pointerLock.lock()
+        lastPointerNormPoint = point
+        pointerLock.unlock()
+    }
+
+    static func getLastPointerNormPoint() -> CGPoint? {
+        pointerLock.lock()
+        defer { pointerLock.unlock() }
+        return lastPointerNormPoint
+    }
+
+    static func drawCoordinateGrid(
+        on source: CGImage,
+        taggedElements: [AXInteractiveNode] = [],
+        lastPointerNorm: CGPoint? = LiveScreenStreamService.getLastPointerNormPoint()
+    ) -> CGImage? {
         let w = source.width
         let h = source.height
         guard w >= 200, h >= 200 else { return nil }
@@ -372,6 +391,39 @@ final class LiveScreenStreamService: NSObject, ObservableObject {
                 NSBezierPath(roundedRect: badgeRect, xRadius: 3, yRadius: 3).fill()
                 tagStr.draw(at: CGPoint(x: bx + 2.5, y: by + 1), withAttributes: tagAttrs)
             }
+        }
+
+        // Draw crisp red crosshair at the last pointer landing point for closed-loop visual self-correction
+        if let normPt = lastPointerNorm {
+            let px = max(0, min(widthF, (normPt.x / 1000.0) * widthF))
+            let py = max(0, min(heightF, (1.0 - normPt.y / 1000.0) * heightF))
+            let radius: CGFloat = max(9.0, min(14.0, widthF / 110.0))
+            let arm: CGFloat = radius + 7.0
+
+            ctx.saveGState()
+            // White halo underneath for contrast on dark/colored UI
+            ctx.setStrokeColor(CGColor(red: 1, green: 1, blue: 1, alpha: 0.9))
+            ctx.setLineWidth(4.0)
+            ctx.strokeEllipse(in: CGRect(x: px - radius, y: py - radius, width: radius * 2, height: radius * 2))
+            ctx.move(to: CGPoint(x: px - arm, y: py))
+            ctx.addLine(to: CGPoint(x: px + arm, y: py))
+            ctx.move(to: CGPoint(x: px, y: py - arm))
+            ctx.addLine(to: CGPoint(x: px, y: py + arm))
+            ctx.strokePath()
+
+            // Crisp red crosshair + inner dot
+            ctx.setStrokeColor(CGColor(red: 1.0, green: 0.12, blue: 0.18, alpha: 0.96))
+            ctx.setLineWidth(2.0)
+            ctx.strokeEllipse(in: CGRect(x: px - radius, y: py - radius, width: radius * 2, height: radius * 2))
+            ctx.move(to: CGPoint(x: px - arm, y: py))
+            ctx.addLine(to: CGPoint(x: px + arm, y: py))
+            ctx.move(to: CGPoint(x: px, y: py - arm))
+            ctx.addLine(to: CGPoint(x: px, y: py + arm))
+            ctx.strokePath()
+
+            ctx.setFillColor(CGColor(red: 1.0, green: 0.12, blue: 0.18, alpha: 1.0))
+            ctx.fillEllipse(in: CGRect(x: px - 2.5, y: py - 2.5, width: 5, height: 5))
+            ctx.restoreGState()
         }
 
         NSGraphicsContext.restoreGraphicsState()

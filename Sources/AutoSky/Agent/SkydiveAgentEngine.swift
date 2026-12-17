@@ -182,6 +182,7 @@ final class SkydiveAgentEngine: ObservableObject {
         lastAssistantMessage = "已停止"
         planChecklist = []
         routeLabel = ""
+        LiveScreenStreamService.setLastPointerNormPoint(nil)
         OverlayState.shared.resetAll()
     }
 
@@ -223,6 +224,7 @@ final class SkydiveAgentEngine: ObservableObject {
             historySummaries = []
             planChecklist = []
             stepCount = 0
+            LiveScreenStreamService.setLastPointerNormPoint(nil)
         }
 
         OverlayState.shared.isSessionActive = AppConfig.shared.showOverlayAnnotations
@@ -362,6 +364,7 @@ final class SkydiveAgentEngine: ObservableObject {
         var lastActionFinishedAt = Date.distantPast
         var isFirstRoundOfThisGoal = true
         var prematureDoneRejects = 0
+        var needsSlowVerification = true
 
         while !Task.isCancelled && !isPausedFlag {
             guard stepCount < config.maxSteps else {
@@ -406,14 +409,17 @@ final class SkydiveAgentEngine: ObservableObject {
 
             // 3. Build structured prompt with persistent Plan-Act checklist
             var prompt: String
+            var isSlowTriggerRound = false
             if let change = pendingInterjection, !change.isEmpty {
                 prompt = "【用户最新纠偏优先】：\(change)"
                 currentGoal = change
                 pendingInterjection = nil
                 isFirstRoundOfThisGoal = false
+                isSlowTriggerRound = true
             } else if isFirstRoundOfThisGoal {
                 prompt = "任务目标：\(currentGoal)\n若是多步骤或创作类任务，请先在 plan 字段拆解出完整子任务清单（[ ] 待做 / [x] 已完成）再开始执行。"
                 isFirstRoundOfThisGoal = false
+                isSlowTriggerRound = true
             } else {
                 let recent = historySummaries.suffix(8).joined(separator: " → ")
                 let checklistBlock = planChecklist.isEmpty
@@ -421,6 +427,14 @@ final class SkydiveAgentEngine: ObservableObject {
                     : "\n当前任务清单（逐项核实并更新勾选，仍有 [ ] 时不要 done）：\n\(planChecklist.joined(separator: "\n"))"
                 prompt = "总目标：\(currentGoal)\(checklistBlock)\n已执行：\(recent)\n请对照最新画面核实进度：严格围绕总目标推进下一步；所有要求全部完成才返回 done。"
             }
+
+            let effectiveEffort: PlanningEffort
+            if config.planningEffort == .adaptive {
+                effectiveEffort = (isSlowTriggerRound || needsSlowVerification) ? .low : .none
+            } else {
+                effectiveEffort = config.planningEffort
+            }
+            needsSlowVerification = false
 
             status = .thinking
             let bannerPrefix = isChatGPTPlan ? "ChatGPT Plan (\(model))" : "Responses SSE (\(model))"
@@ -451,7 +465,7 @@ final class SkydiveAgentEngine: ObservableObject {
                         apiKey: apiKey,
                         model: model,
                         apiProtocol: config.httpAPIProtocol,
-                        planningEffort: config.planningEffort
+                        planningEffort: effectiveEffort
                     ) { decision in
                         await self.handleStreamedDecision(decision, state: roundState)
                     }
@@ -462,6 +476,10 @@ final class SkydiveAgentEngine: ObservableObject {
                     for decision in result.plan.actions {
                         await self.handleStreamedDecision(decision, state: roundState)
                     }
+                }
+
+                if roundState.executedSummaries.isEmpty {
+                    needsSlowVerification = true
                 }
 
                 if let updatedPlan = result.plan.plan, !updatedPlan.isEmpty {
@@ -479,13 +497,16 @@ final class SkydiveAgentEngine: ObservableObject {
 
                 let thought = (result.plan.thought?.isEmpty == false ? result.plan.thought! : result.plan.actions.first?.thought) ?? ""
                 let memTag = result.usedPreviousID ? " · 记忆命中" : ""
+                let dualTag = (!isChatGPTPlan && config.planningEffort == .adaptive)
+                    ? (effectiveEffort == .none ? " · ⚡快" : " · 🧠慢")
+                    : ""
                 let modePrefix = isChatGPTPlan ? "Codex" : "SSE"
                 let summaryText = roundState.executedSummaries.isEmpty
                     ? "无可执行动作"
                     : roundState.executedSummaries.joined(separator: " → ")
                 appendLog(
                     kind: .action,
-                    title: "\(modePrefix) \(model) (首动作 \(result.firstActionMs)ms\(memTag)) · \(summaryText)",
+                    title: "\(modePrefix) \(model) (首动作 \(result.firstActionMs)ms\(dualTag)\(memTag)) · \(summaryText)",
                     detail: thought
                 )
             } catch {
@@ -509,6 +530,7 @@ final class SkydiveAgentEngine: ObservableObject {
                 let unchecked = planChecklist.filter { $0.hasPrefix("[ ]") || $0.hasPrefix("☐") }
                 if !unchecked.isEmpty && prematureDoneRejects < 2 {
                     prematureDoneRejects += 1
+                    needsSlowVerification = true
                     appendLog(
                         kind: .system,
                         title: "继续完成剩余规划项",
@@ -1174,25 +1196,46 @@ final class SkydiveAgentEngine: ObservableObject {
         await executeDecision(decision, screenSize: screenSize)
     }
 
+    private func recordLastPointer(_ screenPoint: CGPoint?, screenSize: CGSize) {
+        guard let p = screenPoint, screenSize.width > 1, screenSize.height > 1 else { return }
+        let normX = max(0, min(1000, (p.x / screenSize.width) * 1000.0))
+        let normY = max(0, min(1000, (p.y / screenSize.height) * 1000.0))
+        LiveScreenStreamService.setLastPointerNormPoint(CGPoint(x: normX, y: normY))
+    }
+
     private func executeDecision(_ decision: AgentDecision, screenSize: CGSize) async {
         let controller = InputController.shared
         let point = decision.targetScreenPoint(screenSize: screenSize)
 
         switch decision.action {
         case .click:
-            if let p = point { await controller.click(at: p) }
+            if let p = point {
+                recordLastPointer(p, screenSize: screenSize)
+                await controller.click(at: p)
+            }
         case .doubleClick:
-            if let p = point { await controller.doubleClick(at: p) }
+            if let p = point {
+                recordLastPointer(p, screenSize: screenSize)
+                await controller.doubleClick(at: p)
+            }
         case .rightClick:
-            if let p = point { await controller.rightClick(at: p) }
+            if let p = point {
+                recordLastPointer(p, screenSize: screenSize)
+                await controller.rightClick(at: p)
+            }
         case .move:
-            if let p = point { controller.move(to: p) }
+            if let p = point {
+                recordLastPointer(p, screenSize: screenSize)
+                controller.move(to: p)
+            }
         case .drag:
             if let start = point, let end = decision.endScreenPoint(screenSize: screenSize) {
+                recordLastPointer(end, screenSize: screenSize)
                 await controller.drag(from: start, to: end)
             }
         case .type:
             if let p = point {
+                recordLastPointer(p, screenSize: screenSize)
                 await controller.click(at: p)
                 try? await Task.sleep(nanoseconds: 70_000_000)
             } else {

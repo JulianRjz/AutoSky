@@ -1,10 +1,18 @@
 # AutoSky
 
+<p>
+  <a href="https://github.com/JulianRjz/AutoSky/releases/latest/download/AutoSky-macOS-arm64.dmg"><img src="https://img.shields.io/badge/下载-macOS%2014%2B%20(.dmg)-0ea5e9?style=flat-square&logo=apple&logoColor=white" alt="macOS App (.dmg)" /></a>
+  <img src="https://img.shields.io/badge/100%25%20原生-Swift%20%2F%20SwiftUI-f97316?style=flat-square&logo=swift&logoColor=white" alt="纯原生 Swift" />
+  <img src="https://img.shields.io/badge/零%20Python%20依赖-单体%20App-10b981?style=flat-square" alt="零 Python 依赖" />
+  <img src="https://img.shields.io/badge/ChatGPT%20订阅-免%20API%20Key-7c3aed?style=flat-square" alt="ChatGPT 订阅" />
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-475569?style=flat-square" alt="MIT License" /></a>
+</p>
+
 [English](README.md) | **简体中文**
 
-**开源版 OpenAI Skydive — 原生 Swift / SwiftUI 打造的 macOS 实时 AI 桌面操控助手（macOS 14+）。**
+**开源版 OpenAI Skydive — 100% 纯原生 Swift / SwiftUI 打造的 macOS 实时 AI 桌面操控助手（macOS 14+，零 Python 依赖）。**
 
-AutoSky 通过 `ScreenCaptureKit` 持续采集桌面画面，结合 macOS 辅助功能树（`AXUIElement`）的 **Set-of-Mark 红底标号定位**，在模型流式输出的同时逐条执行鼠标、键盘和应用操控动作。
+AutoSky 通过 `ScreenCaptureKit` 持续采集桌面画面，结合 macOS 辅助功能树（`AXUIElement`）的 **Set-of-Mark 红底标号定位**与**红十字准星闭环纠偏**，自动在**快行动 / 慢规划双模式**之间切换，并在模型流式输出的同时逐条执行鼠标、键盘和应用操控动作。
 
 ---
 
@@ -14,12 +22,15 @@ AutoSky 通过 `ScreenCaptureKit` 持续采集桌面画面，结合 macOS 辅助
   1. **HTTP Responses SSE** — 支持 OpenAI `/v1/responses` 及任意 OpenAI 兼容的 `/v1/chat/completions` 视觉模型（如 `gpt-4.1`、Qwen-VL / Omni 等），Keep-Alive 长连接复用 + 流式增量动作提取（`ResponsesActionExtractor`），边吐边执行。
   2. **ChatGPT 订阅模式（免 API Key）** — 直接复用本机已登录的 Codex CLI（`codex login`），通过锁定沙箱的 `codex app-server` JSON-RPC 常驻子进程规划动作（只读沙箱，自动禁用 `shell_tool`、联网搜索与全部外部 MCP）。
   3. **Qwen Omni Realtime（全双工 WebSocket + 原生工具调度）** — 1 FPS 持续视频流 + 16 kHz PCM16 实时麦克风采集 + 24 kHz 语音播放，支持原生 Realtime Function Calling（`session.update` 注册工具 → `function_call` → `function_call_output` 多轮闭环）、随时打断（Barge-in）与回声抑制。
-- **Set-of-Mark 零偏差精准定位**
+- **自适应「快行动 + 慢规划」双模式**
+  - 首轮拆解任务、用户中途纠偏或完工验收时自动开启 `low` 低思考规划（附带实时 Plan-Act 进度清单与防提前结束护栏）；中间连续操作步骤自动切为无思考极速模式（`none`），兼顾大脑与速度。
+- **Set-of-Mark 零偏差定位 + 红十字准星闭环纠偏**
   - 深度遍历 macOS 辅助功能树（自动为 Chrome / Firefox / Electron 开启 `AXEnhancedUserInterface` 获取网页 DOM），在发送给模型的画面上标注红底白字 `[1..50]` 编号，点击和输入直接映射到精确屏幕坐标。
+  - 每次点击/拖拽后，下一帧回传截图会自动在上次落点处绘制**高对比度红十字准星**，让视觉模型一眼看出是否点偏并立刻修正。
 - **原生 macOS 深度集成**
   - 基于 `ScreenCaptureKit` 的高清（`1280px` / `detail: high`）连续画面流与静态桌面兜底抓屏。
   - 原生 `open_app` / `close_app` / `open_url`：自动匹配系统应用的英文包名与中文本地化显示名，支持优雅关闭应用（绕过 Chrome 长按 `⌘Q` 拦截）。
-  - 悬浮 SwiftUI 指令胶囊（`⌘⇧K`）+ 全屏透明动作标注层 + 物理鼠标自动让权（你一动鼠标，AI 立刻暂停交权）。
+  - 类 Skydive **60fps 流体悬浮球**（`⌘⇧K`）可丝滑展开为计划清单胶囊 + 全屏透明动作标注层 + 物理鼠标自动让权（你一动鼠标，AI 立刻暂停交权）。
   - 防误杀保护：执行快捷键时自动交还前台焦点，防止 `⌘Q` 误关 AutoSky 自身。
 - **本地固定证书签名**
   - `scripts/build_app.sh` 会固定本地签名身份（`.autosky-signing-identity`），后续重新编译不会丢失 macOS 屏幕录制和辅助功能权限。
@@ -54,7 +65,13 @@ AutoSky 通过纯原生 Swift `ScreenCaptureKit` 内存实时帧缓存、SSE 边
 
 ## 快速开始
 
-### 1. 编译与启动
+### 方式一 · 直接下载 `.dmg` 安装包（Apple Silicon，macOS 14+）
+
+前往 [GitHub Releases](https://github.com/JulianRjz/AutoSky/releases/latest) 下载 [**`AutoSky-macOS-arm64.dmg`**](https://github.com/JulianRjz/AutoSky/releases/latest/download/AutoSky-macOS-arm64.dmg)，将 `AutoSky.app` 拖入 **应用程序（Applications）** 即可启动。
+
+> 开源构建未经过 Apple 公证，首次打开若弹出系统安全提示，请右键 `AutoSky.app` → **打开**（或在终端执行 `xattr -dr com.apple.quarantine /Applications/AutoSky.app`）。
+
+### 方式二 · 从源码编译启动
 
 ```bash
 git clone https://github.com/JulianRjz/AutoSky.git
@@ -63,7 +80,7 @@ cd AutoSky
 open dist/AutoSky.app
 ```
 
-> **提示**：重新编译前请先退出正在运行的 AutoSky（`pkill -x AutoSky`）。
+> **提示**：重新编译前请先退出正在运行的 AutoSky（`pkill -x AutoSky`）；如需打包分发 `.dmg`，可运行 `./scripts/package_dmg.sh`。
 
 ### 2. 授予 macOS 系统权限
 
