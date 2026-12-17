@@ -194,7 +194,7 @@ final class ResponsesStreamClient {
 
         let url: URL
         var payload: [String: Any]
-        let maxTokens = planningEffort == .none ? 400 : (planningEffort == .low ? 650 : 900)
+        let maxTokens = planningEffort == .none ? 1500 : (planningEffort == .low ? 2500 : 4096)
 
         if useChatCompletions {
             guard let chatURL = Self.chatCompletionsURL(from: baseURL) else {

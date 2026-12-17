@@ -59,6 +59,18 @@ enum RealtimePlan {
                 return AgentPlan(thought: latestThought, plan: latestPlan, actions: mergedActions)
             }
         }
+
+        // Last-resort recovery for truncated JSON (e.g. long text cut off at max_output_tokens):
+        // extract all complete action objects inside `"actions":[...`
+        if let range = trimmed.range(of: "\"actions\""),
+           let bracket = trimmed[range.upperBound...].firstIndex(of: "[") {
+            let tail = String(trimmed[trimmed.index(after: bracket)...])
+            let actionObjs = extractTopLevelJSONObjects(from: tail)
+            let recovered = actionObjs.compactMap { try? decoder.decode(AgentDecision.self, from: Data($0.utf8)) }
+            if !recovered.isEmpty {
+                return AgentPlan(thought: nil, plan: nil, actions: recovered)
+            }
+        }
         return nil
     }
 
