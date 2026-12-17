@@ -34,7 +34,7 @@ final class FloatingHUDPanelController {
         newPanel.level = .floating
         newPanel.isOpaque = false
         newPanel.backgroundColor = .clear
-        // Render circular/capsule shadows in SwiftUI so the orb has no rectangular window shadow
+        newPanel.titlebarAppearsTransparent = true
         newPanel.hasShadow = false
         newPanel.isMovableByWindowBackground = true
         newPanel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
@@ -64,7 +64,12 @@ final class FloatingHUDPanelController {
             }
         )
 
-        newPanel.contentView = NSHostingView(rootView: rootView)
+        let hostingView = NSHostingView(rootView: rootView)
+        hostingView.wantsLayer = true
+        hostingView.layer?.backgroundColor = NSColor.clear.cgColor
+        hostingView.layer?.isOpaque = false
+        newPanel.contentView = hostingView
+        newPanel.invalidateShadow()
         newPanel.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
 

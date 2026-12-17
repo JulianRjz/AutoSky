@@ -8,9 +8,9 @@ final class FloatingHUDViewModel: ObservableObject {
 
     var targetSize: CGSize {
         if !isExpanded {
-            return CGSize(width: 84, height: 84)
+            return CGSize(width: 116, height: 116)
         }
-        return CGSize(width: 520, height: showLogs ? 344 : 104)
+        return CGSize(width: 544, height: showLogs ? 364 : 124)
     }
 }
 
@@ -53,17 +53,17 @@ struct SkydiveOrbView: View {
             let spinDegrees = (t * 140.0).truncatingRemainder(dividingBy: 360.0)
 
             ZStack {
-                // Outer breathing aura
+                // Outer breathing aura (fades completely to transparent well inside panel bounds)
                 Circle()
                     .fill(
                         RadialGradient(
-                            colors: [primaryColor.opacity(isActiveMotion ? 0.44 : 0.25), .clear],
+                            colors: [primaryColor.opacity(isActiveMotion ? 0.40 : 0.22), primaryColor.opacity(0.05), .clear],
                             center: .center,
-                            startRadius: size * 0.2,
-                            endRadius: size * 0.78
+                            startRadius: size * 0.25,
+                            endRadius: size * 0.72
                         )
                     )
-                    .frame(width: size * 1.38, height: size * 1.38)
+                    .frame(width: size * 1.48, height: size * 1.48)
                     .scaleEffect(breatheScale)
 
                 // Rotating luminous energy ring when active
@@ -113,7 +113,7 @@ struct SkydiveOrbView: View {
                                 lineWidth: 1.2
                             )
                     )
-                    .shadow(color: primaryColor.opacity(0.45), radius: size * 0.22, x: 0, y: 4)
+                    .shadow(color: primaryColor.opacity(0.38), radius: size * 0.18, x: 0, y: 3)
 
                 // Minimal center glyph
                 Image(systemName: centerIcon)
@@ -194,7 +194,8 @@ struct FloatingHUDView: View {
             }
             .help("点击展开 AutoSky (⌘⇧K) · 拖拽移动位置")
         }
-        .frame(width: 84, height: 84)
+        .frame(width: 116, height: 116)
+        .background(Color.clear)
     }
 
     // MARK: - Expanded Sleek Capsule
@@ -443,8 +444,9 @@ struct FloatingHUDView: View {
                     lineWidth: 1.1
                 )
         )
-        .shadow(color: .black.opacity(0.22), radius: 16, x: 0, y: 8)
-        .padding(10)
+        .shadow(color: .black.opacity(0.20), radius: 12, x: 0, y: 5)
+        .padding(18)
+        .background(Color.clear)
         .onChange(of: speech.transcript) { _, newValue in
             if speech.isListening && !newValue.isEmpty {
                 vm.inputText = newValue
