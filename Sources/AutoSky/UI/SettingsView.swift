@@ -135,12 +135,19 @@ struct SettingsView: View {
                     }
                     fieldRow("规划强度") {
                         Picker("", selection: $config.planningEffort) {
+                            Text("快慢双模").tag(PlanningEffort.adaptive)
                             Text("极速").tag(PlanningEffort.none)
                             Text("标准").tag(PlanningEffort.low)
                             Text("深度").tag(PlanningEffort.medium)
                         }
                         .labelsHidden()
                         .pickerStyle(.segmented)
+                    }
+                    if config.planningEffort == .adaptive {
+                        Text("首轮规划与纠偏用慢思考，中间执行自动切极速无思考")
+                            .font(.system(size: 11))
+                            .foregroundColor(.secondary)
+                            .padding(.leading, 80)
                     }
                 } else if config.engineMode == .chatgptPlan {
                     HStack(spacing: 8) {
