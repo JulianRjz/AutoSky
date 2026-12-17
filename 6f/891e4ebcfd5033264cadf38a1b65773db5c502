@@ -1,0 +1,14 @@
+Sources/AutoSky/Agent/ResponsesStreamClient.swift
+  h_49bb74449c4515 197,354-357
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "6f891e4ebcfd5033264cadf38a1b65773db5c502",
+  "prompts": {},
+  "humans": {
+    "h_49bb74449c4515": {
+      "author": "JulianRjz <290585408+JulianRjz@users.noreply.github.com>"
+    }
+  }
+}
