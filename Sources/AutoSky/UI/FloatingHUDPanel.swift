@@ -6,6 +6,7 @@ final class FloatingHUDPanelController {
     static let shared = FloatingHUDPanelController()
 
     private var panel: NSPanel?
+    private let hudVM = FloatingHUDViewModel()
 
     private init() {}
 
@@ -16,15 +17,14 @@ final class FloatingHUDPanelController {
             return
         }
 
-        let initialWidth: CGFloat = 560
-        let initialHeight: CGFloat = 112
-
+        let initialSize = hudVM.targetSize
         let screenFrame = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
-        let originX = screenFrame.midX - initialWidth / 2
-        let originY = screenFrame.minY + 72
+        // Start comfortably near bottom-center like Skydive
+        let originX = screenFrame.midX - initialSize.width / 2
+        let originY = screenFrame.minY + 76
 
         let newPanel = KeyableHUDPanel(
-            contentRect: NSRect(x: originX, y: originY, width: initialWidth, height: initialHeight),
+            contentRect: NSRect(x: originX, y: originY, width: initialSize.width, height: initialSize.height),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false
@@ -34,22 +34,33 @@ final class FloatingHUDPanelController {
         newPanel.level = .floating
         newPanel.isOpaque = false
         newPanel.backgroundColor = .clear
-        newPanel.hasShadow = true
+        // Render circular/capsule shadows in SwiftUI so the orb has no rectangular window shadow
+        newPanel.hasShadow = false
         newPanel.isMovableByWindowBackground = true
         newPanel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
 
         let rootView = FloatingHUDView(
+            vm: hudVM,
             engine: SkydiveAgentEngine.shared,
             speech: SpeechService.shared,
             config: AppConfig.shared,
             onOpenSettings: onOpenSettings,
-            onResizeHeight: { [weak newPanel] newHeight in
+            onResize: { [weak newPanel] newSize in
                 guard let p = newPanel else { return }
-                var frame = p.frame
-                let delta = newHeight - frame.height
-                frame.origin.y -= delta
-                frame.size.height = newHeight
-                p.setFrame(frame, display: true, animate: true)
+                let oldFrame = p.frame
+                let centerX = oldFrame.midX
+                let topY = oldFrame.maxY
+
+                var nextX = centerX - newSize.width / 2
+                var nextY = topY - newSize.height
+
+                let visible = (p.screen ?? NSScreen.main)?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+                let pad: CGFloat = 12
+                nextX = max(visible.minX + pad, min(visible.maxX - newSize.width - pad, nextX))
+                nextY = max(visible.minY + pad, min(visible.maxY - newSize.height - pad, nextY))
+
+                let nextFrame = NSRect(x: nextX, y: nextY, width: newSize.width, height: newSize.height)
+                p.setFrame(nextFrame, display: true, animate: true)
             }
         )
 
@@ -61,9 +72,21 @@ final class FloatingHUDPanelController {
     }
 
     func toggleHUD(onOpenSettings: @escaping () -> Void) {
-        if let existing = panel, existing.isVisible {
-            existing.orderOut(nil)
+        if let existing = panel {
+            if !existing.isVisible {
+                existing.makeKeyAndOrderFront(nil)
+                hudVM.isExpanded = true
+                NSApp.activate(ignoringOtherApps: true)
+            } else if !hudVM.isExpanded {
+                hudVM.isExpanded = true
+                existing.makeKeyAndOrderFront(nil)
+                NSApp.activate(ignoringOtherApps: true)
+            } else {
+                hudVM.showLogs = false
+                hudVM.isExpanded = false
+            }
         } else {
+            hudVM.isExpanded = true
             showHUD(onOpenSettings: onOpenSettings)
         }
     }
