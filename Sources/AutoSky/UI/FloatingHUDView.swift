@@ -126,38 +126,41 @@ struct FloatingHUDView: View {
                             Circle()
                                 .fill(Color.red)
                                 .frame(width: 6, height: 6)
-                                .shadow(color: .red.opacity(0.8), radius: 3)
-                            Text(String(format: "LIVE %.1ffps", liveStream.actualFPS))
-                                .font(.system(size: 10, weight: .bold, design: .monospaced))
+                            Text("LIVE")
+                                .font(.system(size: 9.5, weight: .bold, design: .monospaced))
                                 .foregroundColor(.red)
                         }
-                        .padding(.horizontal, 7)
+                        .padding(.horizontal, 6)
                         .padding(.vertical, 2)
-                        .background(Color.red.opacity(0.14))
+                        .background(Color.red.opacity(0.12))
                         .clipShape(Capsule())
                     }
 
-                    Text({
-                        if !engine.routeLabel.isEmpty { return engine.routeLabel }
-                        return config.realtimeModel
-                    }())
-                        .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                        .foregroundColor(.secondary)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(Color.primary.opacity(0.06))
-                        .clipShape(Capsule())
+                    Button(action: onOpenSettings) {
+                        Text(activeModelLabel)
+                            .font(.system(size: 10, weight: .medium))
+                            .foregroundColor(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .frame(maxWidth: 130)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2.5)
+                            .background(Color.primary.opacity(0.06))
+                            .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .help("点击切换模型或修改设置")
 
                     Button(action: toggleLogs) {
                         HStack(spacing: 3) {
                             Image(systemName: vm.showLogs ? "chevron.up" : "list.bullet")
-                                .font(.system(size: 10, weight: .semibold))
-                            Text(engine.logs.isEmpty ? "日志" : "步骤 \(engine.stepCount)")
+                                .font(.system(size: 9.5, weight: .semibold))
+                            Text(engine.logs.isEmpty ? "日志" : "\(engine.stepCount) 步")
                                 .font(.system(size: 10, weight: .medium))
                         }
                         .foregroundColor(.secondary)
                         .padding(.horizontal, 7)
-                        .padding(.vertical, 3)
+                        .padding(.vertical, 2.5)
                         .background(Color.primary.opacity(0.06))
                         .clipShape(Capsule())
                     }
@@ -172,7 +175,7 @@ struct FloatingHUDView: View {
                             .clipShape(Circle())
                     }
                     .buttonStyle(.plain)
-                    .help("模型与权限设置")
+                    .help("打开设置")
                 }
             }
             .padding(.horizontal, 14)
@@ -272,20 +275,34 @@ struct FloatingHUDView: View {
         }
     }
 
+    private var activeModelLabel: String {
+        switch config.engineMode {
+        case .httpResponses:
+            let m = config.httpModel.trimmingCharacters(in: .whitespacesAndNewlines)
+            return m.isEmpty ? "API 模型" : m
+        case .chatgptPlan:
+            let m = config.codexModel.trimmingCharacters(in: .whitespacesAndNewlines)
+            return m.isEmpty ? "ChatGPT 订阅" : m
+        case .omniRealtime:
+            let m = config.realtimeModel.trimmingCharacters(in: .whitespacesAndNewlines)
+            return m.isEmpty ? "Realtime" : m
+        }
+    }
+
     private var placeholderText: String {
         if engine.isLiveVoiceStreaming {
-            return engine.isUserSpeaking ? "🎙️ 正在听你说话..." : "🎙️ 全双工语音+视频已开启，请直接说话..."
+            return engine.isUserSpeaking ? "正在听你说话…" : "实时语音已开启，直接说话…"
         }
         if speech.isListening {
-            return "正在聆听，请说出指令..."
+            return "正在听你说话…"
         }
         if engine.status.isActive {
-            return "执行中：随时输入补充或纠偏指令..."
+            return "执行中，随时输入补充指令…"
         }
         if case .waitingUser(let msg) = engine.status {
             return "回复确认：\(msg)"
         }
-        return "告诉 AutoSky 要在电脑上做什么… (⌘⇧K 唤起)"
+        return "告诉 AutoSky 要做什么… (⌘⇧K)"
     }
 
     private var statusSubtitle: String {
@@ -297,7 +314,7 @@ struct FloatingHUDView: View {
         case .paused: return engine.lastAssistantMessage
         case .capturing where engine.isLiveVoiceStreaming: return engine.isUserSpeaking ? "正在听" : "语音已连接"
         case .idle:
-            return engine.lastAssistantMessage.isEmpty ? "就绪 · 拖拽空白处可移动悬浮栏" : engine.lastAssistantMessage
+            return engine.lastAssistantMessage.isEmpty ? "就绪" : engine.lastAssistantMessage
         case .waitingUser(let msg):
             return "需要确认：\(msg)"
         case .error(let err):

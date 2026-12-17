@@ -1,8 +1,25 @@
 import SwiftUI
 
+enum SettingsTab: String, CaseIterable, Identifiable {
+    case model = "模型"
+    case general = "通用"
+    case permissions = "权限"
+
+    var id: String { rawValue }
+    var icon: String {
+        switch self {
+        case .model: return "cpu"
+        case .general: return "slider.horizontal.3"
+        case .permissions: return "lock.shield"
+        }
+    }
+}
+
 @MainActor
 final class SettingsViewModel: ObservableObject {
+    @Published var selectedTab: SettingsTab = .model
     @Published var showAPIKey: Bool = false
+    @Published var showAdvanced: Bool = false
     @Published var isTesting: Bool = false
     @Published var testResult: String? = nil
     @Published var testSucceeded: Bool = false
@@ -15,18 +32,53 @@ struct SettingsView: View {
     @StateObject private var vm = SettingsViewModel()
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                headerSection
-                streamModeSection
-                modelConfigSection
-                behaviorSection
-                permissionsSection
-                shortcutsSection
+        VStack(spacing: 0) {
+            // Compact Header + Tab Switcher
+            HStack(spacing: 12) {
+                HStack(spacing: 8) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .fill(LinearGradient(colors: [.cyan, .blue], startPoint: .topLeading, endPoint: .bottomTrailing))
+                            .frame(width: 28, height: 28)
+                        Image(systemName: "sparkles")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundColor(.white)
+                    }
+                    Text("AutoSky")
+                        .font(.system(size: 15, weight: .bold))
+                }
+
+                Spacer()
+
+                Picker("", selection: $vm.selectedTab) {
+                    ForEach(SettingsTab.allCases) { tab in
+                        Label(tab.rawValue, systemImage: tab.icon).tag(tab)
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.segmented)
+                .frame(width: 240)
             }
-            .padding(20)
+            .padding(.horizontal, 18)
+            .padding(.vertical, 12)
+
+            Divider()
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    switch vm.selectedTab {
+                    case .model:
+                        modelTab
+                    case .general:
+                        generalTab
+                    case .permissions:
+                        permissionsTab
+                    }
+                }
+                .padding(18)
+            }
         }
-        .frame(width: 560, height: 640)
+        .frame(width: 500, height: 470)
         .onAppear {
             permissions.startMonitoring()
             if vm.codexStatus == .unchecked {
@@ -38,389 +90,312 @@ struct SettingsView: View {
         }
     }
 
-    private var headerSection: some View {
-        HStack(spacing: 12) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(
-                        LinearGradient(
-                            colors: [.cyan, .blue],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
-                    .frame(width: 42, height: 42)
-                Image(systemName: "sparkles")
-                    .font(.system(size: 20, weight: .bold))
-                    .foregroundColor(.white)
-            }
-            VStack(alignment: .leading, spacing: 2) {
-                Text("AutoSky 设置")
-                    .font(.system(size: 18, weight: .bold))
-                Text("Qwen Omni Realtime · 实时桌面操控")
-                    .font(.system(size: 12))
-                    .foregroundColor(.secondary)
-            }
-            Spacer()
-        }
-    }
+    // MARK: - Tab 1: Model
 
-    private var streamModeSection: some View {
-        GroupBox(label: Label("执行引擎模式（SCStream Live Pipeline）", systemImage: "video.fill")) {
-            VStack(alignment: .leading, spacing: 10) {
-                Picker("模式", selection: $config.engineMode) {
+    private var modelTab: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            // Mode Segmented Picker
+            VStack(alignment: .leading, spacing: 6) {
+                Text("连接方式")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(.secondary)
+                Picker("", selection: $config.engineMode) {
                     ForEach(TransportEngineMode.allCases) { mode in
                         Text(mode.title).tag(mode)
                     }
                 }
-                .pickerStyle(.radioGroup)
+                .labelsHidden()
+                .pickerStyle(.segmented)
+                .onChange(of: config.engineMode) { _, _ in
+                    vm.testResult = nil
+                }
+            }
 
+            // Mode-specific fields in one clean card
+            VStack(alignment: .leading, spacing: 10) {
                 if config.engineMode == .httpResponses {
-                    HStack {
-                        Text("Base URL")
-                            .frame(width: 90, alignment: .leading)
+                    fieldRow("接口地址") {
                         TextField("https://api.openai.com/v1", text: $config.httpBaseURL)
                             .textFieldStyle(.roundedBorder)
                     }
-                    HStack {
-                        Text("视觉模型")
-                            .frame(width: 90, alignment: .leading)
+                    fieldRow("模型名称") {
                         TextField("gpt-4.1", text: $config.httpModel)
                             .textFieldStyle(.roundedBorder)
                     }
-                    HStack {
-                        Text("接口协议")
-                            .frame(width: 90, alignment: .leading)
+                    apiKeyRow
+                    Divider().padding(.vertical, 2)
+                    fieldRow("接口协议") {
                         Picker("", selection: $config.httpAPIProtocol) {
-                            ForEach(HTTPAPIProtocol.allCases) { proto in
-                                Text(proto.label).tag(proto)
-                            }
+                            Text("自动").tag(HTTPAPIProtocol.auto)
+                            Text("Responses").tag(HTTPAPIProtocol.responses)
+                            Text("Chat").tag(HTTPAPIProtocol.chatCompletions)
                         }
                         .labelsHidden()
                         .pickerStyle(.segmented)
                     }
-                    Text("支持 /v1/responses 与 /v1/chat/completions 双协议 SSE 边吐边执行（自动识别或手动指定）。")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
+                    fieldRow("规划强度") {
+                        Picker("", selection: $config.planningEffort) {
+                            Text("极速").tag(PlanningEffort.none)
+                            Text("标准").tag(PlanningEffort.low)
+                            Text("深度").tag(PlanningEffort.medium)
+                        }
+                        .labelsHidden()
+                        .pickerStyle(.segmented)
+                    }
                 } else if config.engineMode == .chatgptPlan {
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack(spacing: 6) {
-                            Image(systemName: vm.codexStatus.isUsable ? "checkmark.circle.fill" : "exclamationmark.circle")
-                                .foregroundColor(vm.codexStatus.isUsable ? .green : .orange)
-                            Text(vm.codexStatus.summary)
-                                .font(.caption)
-                                .foregroundColor(.primary)
-                                .fixedSize(horizontal: false, vertical: true)
-                            Spacer()
-                            Button("重新检测") { refreshCodexStatus() }
-                                .controlSize(.small)
+                    HStack(spacing: 8) {
+                        Image(systemName: vm.codexStatus.isUsable ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
+                            .foregroundColor(vm.codexStatus.isUsable ? .green : .orange)
+                        Text(vm.codexStatus.summary)
+                            .font(.system(size: 12))
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer()
+                        Button("刷新") { refreshCodexStatus() }
+                            .controlSize(.small)
+                    }
+                    Divider().padding(.vertical, 2)
+                    fieldRow("指定模型") {
+                        TextField("留空使用默认订阅模型", text: $config.codexModel)
+                            .textFieldStyle(.roundedBorder)
+                    }
+                    fieldRow("思考强度") {
+                        Picker("", selection: $config.codexEffort) {
+                            Text("极速").tag("none")
+                            Text("标准").tag("low")
+                            Text("深度").tag("medium")
                         }
-                        HStack {
-                            Text("指定模型")
-                                .frame(width: 90, alignment: .leading)
-                            TextField("留空使用 ChatGPT 订阅默认模型", text: $config.codexModel)
-                                .textFieldStyle(.roundedBorder)
-                        }
-                        HStack {
-                            Text("推理档位")
-                                .frame(width: 90, alignment: .leading)
-                            Picker("", selection: $config.codexEffort) {
-                                Text("low（推荐·快）").tag("low")
-                                Text("none（极速）").tag("none")
-                                Text("medium（稳）").tag("medium")
-                            }
-                            .labelsHidden()
-                            .pickerStyle(.segmented)
-                        }
-                        Text("直接复用本机已登录的 Codex CLI（codex login）走 ChatGPT 订阅额度，无需 API Key；已锁定只读沙箱并禁用 shell/MCP/联网工具。")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
+                        .labelsHidden()
+                        .pickerStyle(.segmented)
                     }
                 } else {
-                    Group {
-                        HStack {
-                            Text("WS 地址")
-                                .frame(width: 90, alignment: .leading)
-                            TextField("wss://dashscope.aliyuncs.com/api-ws/v1/realtime", text: $config.realtimeWSURL)
-                                .textFieldStyle(.roundedBorder)
-                        }
-                        HStack {
-                            Text("Realtime 模型")
-                                .frame(width: 90, alignment: .leading)
-                            TextField("qwen-omni-turbo-realtime", text: $config.realtimeModel)
-                                .textFieldStyle(.roundedBorder)
-                        }
-                        Text("文字和语音均由 Qwen Omni Realtime 规划。文字任务不启用麦克风。请优先使用可信的 wss:// 地址。")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
+                    fieldRow("WS 地址") {
+                        TextField("wss://dashscope.aliyuncs.com/api-ws/v1/realtime", text: $config.realtimeWSURL)
+                            .textFieldStyle(.roundedBorder)
                     }
+                    fieldRow("模型名称") {
+                        TextField("qwen-omni-turbo-realtime", text: $config.realtimeModel)
+                            .textFieldStyle(.roundedBorder)
+                    }
+                    apiKeyRow
                 }
-                HStack {
-                    Text(String(format: "视频流采集帧率：%.1f FPS", config.streamFPS))
-                    Spacer()
-                    Slider(value: $config.streamFPS, in: 0.5...4.0, step: 0.5)
-                        .frame(width: 200)
-                }
-
-                Toggle("物理鼠标移动自动让权（你一动鼠标，AI 立刻暂停交权）", isOn: $config.mouseOverrideEnabled)
             }
-            .padding(10)
-        }
-    }
+            .padding(12)
+            .background(Color.primary.opacity(0.04))
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
 
-    private var modelConfigSection: some View {
-        GroupBox(label: Label(config.engineMode == .chatgptPlan ? "连接测试（免 API Key）" : "凭证与连接测试", systemImage: "cpu")) {
-            VStack(alignment: .leading, spacing: 12) {
-                if config.engineMode != .chatgptPlan {
-                    HStack {
-                        Text("API Key")
-                            .frame(width: 90, alignment: .leading)
-                        Group {
-                            if vm.showAPIKey {
-                                TextField("sk-...", text: $config.apiKey)
-                            } else {
-                                SecureField("sk-...", text: $config.apiKey)
-                            }
-                        }
-                        .textFieldStyle(.roundedBorder)
-
-                        Button(action: { vm.showAPIKey.toggle() }) {
-                            Image(systemName: vm.showAPIKey ? "eye.slash" : "eye")
-                        }
-                        .buttonStyle(.borderless)
-                    }
-                }
-
-                HStack {
-                    Button(action: runConnectionTest) {
+            // Connection Test Bar
+            HStack(spacing: 10) {
+                Button(action: runConnectionTest) {
+                    HStack(spacing: 6) {
                         if vm.isTesting {
-                            ProgressView()
-                                .controlSize(.small)
-                                .padding(.horizontal, 6)
+                            ProgressView().controlSize(.small)
                         } else {
-                            Text("测试模型连接")
+                            Image(systemName: "bolt.horizontal.fill")
+                                .font(.system(size: 11))
                         }
+                        Text(vm.isTesting ? "测试中..." : "测试连接")
                     }
-                    .disabled(vm.isTesting)
-
-                    Spacer()
-
-                    if let result = vm.testResult, !result.isEmpty {
-                        Button("复制结果") {
-                            NSPasteboard.general.clearContents()
-                            NSPasteboard.general.setString(result, forType: .string)
-                        }
-                        .controlSize(.small)
-                    }
+                    .frame(minWidth: 88)
                 }
+                .disabled(vm.isTesting)
 
                 if let result = vm.testResult {
-                    ScrollView {
-                        Text(result)
-                            .font(.system(size: 11.5, design: .monospaced))
-                            .foregroundColor(vm.testSucceeded ? .green : .red)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .textSelection(.enabled)
-                            .padding(8)
+                    Text(result)
+                        .font(.system(size: 11.5))
+                        .foregroundColor(vm.testSucceeded ? .green : .red)
+                        .lineLimit(2)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+
+                    Button {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(result, forType: .string)
+                    } label: {
+                        Image(systemName: "doc.on.doc")
+                            .font(.system(size: 11))
                     }
-                    .frame(maxHeight: 160)
-                    .background((vm.testSucceeded ? Color.green : Color.red).opacity(0.08))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 6, style: .continuous)
-                            .stroke((vm.testSucceeded ? Color.green : Color.red).opacity(0.3), lineWidth: 1)
-                    )
-                    .cornerRadius(6)
+                    .buttonStyle(.borderless)
+                    .help("复制结果")
+                } else {
+                    Spacer()
                 }
             }
-            .padding(10)
         }
     }
 
-    private var behaviorSection: some View {
-        GroupBox(label: Label("实时执行与交互选项", systemImage: "slider.horizontal.3")) {
+    // MARK: - Tab 2: General
+
+    private var generalTab: some View {
+        VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 10) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("规划思考强度（HTTP / Responses 模式）")
-                        .font(.system(size: 12.5, weight: .medium))
-                    Picker("", selection: $config.planningEffort) {
-                        ForEach(PlanningEffort.allCases) { effort in
-                            Text(effort.label).tag(effort)
-                        }
-                    }
-                    .labelsHidden()
-                    .pickerStyle(.segmented)
-                    Text("复杂多步/画设计稿任务请选「标准规划」或「深度规划」；简单单步点按可选「极速（无思考）」。")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                }
-
-                Toggle("缩短动作预览动画", isOn: $config.fastMode)
-                Toggle("启用 macOS 控件树精准坐标（AXUIElement）", isOn: $config.useAccessibilityTree)
-                Toggle("开启全屏透明标注层（高亮目标框与操作提示）", isOn: $config.showOverlayAnnotations)
-                Toggle("语音播报（文字任务完成后朗读回复）", isOn: $config.speakResponses)
-
-                HStack {
-                    Text("播报语言")
-                    Spacer()
-                    Picker("", selection: $config.speechLocale) {
-                        Text("中文 (zh-CN)").tag("zh-CN")
-                        Text("English (en-US)").tag("en-US")
-                    }
-                    .frame(width: 160)
-                }
-
-                HStack {
-                    Text("单次任务最大步数：\(config.maxSteps)")
-                    Spacer()
-                    Stepper("", value: $config.maxSteps, in: 5...80, step: 5)
-                        .labelsHidden()
-                }
-
-                HStack {
-                    Text(String(format: "步间等待时间：%.2f 秒", config.stepDelaySeconds))
-                    Spacer()
-                    Slider(value: $config.stepDelaySeconds, in: 0.15...2.0, step: 0.05)
-                        .frame(width: 200)
-                }
-
-                HStack {
-                    Text("截图最大边长：\(config.imageMaxDimension)px")
-                    Spacer()
-                    Picker("", selection: $config.imageMaxDimension) {
-                        Text("1024px (最快)").tag(1024)
-                        Text("1440px (推荐)").tag(1440)
-                        Text("1920px (高清)").tag(1920)
-                    }
-                    .frame(width: 160)
-                }
+                Toggle("移动鼠标自动暂停交权", isOn: $config.mouseOverrideEnabled)
+                Divider()
+                Toggle("屏幕高亮标注（显示目标框与提示）", isOn: $config.showOverlayAnnotations)
+                Divider()
+                Toggle("辅助功能树精准定位（Set-of-Mark）", isOn: $config.useAccessibilityTree)
+                Divider()
+                Toggle("任务完成后语音播报", isOn: $config.speakResponses)
             }
-            .padding(10)
+            .padding(12)
+            .background(Color.primary.opacity(0.04))
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+
+            DisclosureGroup("高级参数", isExpanded: $vm.showAdvanced) {
+                VStack(alignment: .leading, spacing: 10) {
+                    Toggle("缩短动作预览动画", isOn: $config.fastMode)
+
+                    HStack {
+                        Text("最大步数：\(config.maxSteps)")
+                        Spacer()
+                        Stepper("", value: $config.maxSteps, in: 5...100, step: 5).labelsHidden()
+                    }
+
+                    HStack {
+                        Text(String(format: "采集帧率：%.1f FPS", config.streamFPS))
+                        Spacer()
+                        Slider(value: $config.streamFPS, in: 0.5...4.0, step: 0.5).frame(width: 170)
+                    }
+
+                    HStack {
+                        Text(String(format: "步间延迟：%.2f 秒", config.stepDelaySeconds))
+                        Spacer()
+                        Slider(value: $config.stepDelaySeconds, in: 0.1...2.0, step: 0.05).frame(width: 170)
+                    }
+
+                    HStack {
+                        Text("截图尺寸")
+                        Spacer()
+                        Picker("", selection: $config.imageMaxDimension) {
+                            Text("1024px").tag(1024)
+                            Text("1280px").tag(1280)
+                            Text("1440px").tag(1440)
+                            Text("1920px").tag(1920)
+                        }
+                        .labelsHidden()
+                        .frame(width: 110)
+                    }
+
+                    HStack {
+                        Text("播报语言")
+                        Spacer()
+                        Picker("", selection: $config.speechLocale) {
+                            Text("中文").tag("zh-CN")
+                            Text("English").tag("en-US")
+                        }
+                        .labelsHidden()
+                        .frame(width: 110)
+                    }
+                }
+                .padding(.top, 8)
+            }
+            .padding(12)
+            .background(Color.primary.opacity(0.04))
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
     }
 
-    private var permissionsSection: some View {
-        GroupBox(label: HStack {
-            Label("macOS 系统权限状态", systemImage: "lock.shield")
-            Spacer()
-            Button("刷新状态") {
-                permissions.refreshAll()
-            }
-            .font(.system(size: 11))
-        }) {
+    // MARK: - Tab 3: Permissions & Shortcuts
+
+    private var permissionsTab: some View {
+        VStack(alignment: .leading, spacing: 14) {
             VStack(spacing: 10) {
                 permissionRow(
-                    title: "屏幕录制（Screen Recording）",
-                    subtitle: "用于实时观察屏幕画面",
-                    granted: permissions.hasScreenRecordingPermission,
-                    actionTitle: "去授权",
-                    action: {
-                        permissions.requestScreenRecordingPermission()
-                        permissions.openSystemSettings(pane: "Privacy_ScreenCapture")
-                    }
-                )
+                    title: "屏幕录制",
+                    subtitle: "实时观察桌面画面",
+                    granted: permissions.hasScreenRecordingPermission
+                ) {
+                    permissions.requestScreenRecordingPermission()
+                    permissions.openSystemSettings(pane: "Privacy_ScreenCapture")
+                }
                 Divider()
                 permissionRow(
-                    title: "辅助功能（Accessibility）",
-                    subtitle: "用于模拟鼠标点击、拖拽、打字与快捷键",
-                    granted: permissions.hasAccessibilityPermission,
-                    actionTitle: "去授权",
-                    action: {
-                        permissions.requestAccessibilityPermission()
-                        permissions.openSystemSettings(pane: "Privacy_Accessibility")
-                    }
-                )
+                    title: "辅助功能",
+                    subtitle: "精准定位控件与键鼠操控",
+                    granted: permissions.hasAccessibilityPermission
+                ) {
+                    permissions.requestAccessibilityPermission()
+                    permissions.openSystemSettings(pane: "Privacy_Accessibility")
+                }
                 Divider()
                 permissionRow(
-                    title: "麦克风与语音识别",
-                    subtitle: "用于自然语言语音下达指令",
-                    granted: permissions.hasMicrophonePermission && permissions.hasSpeechPermission,
-                    actionTitle: "请求权限",
-                    action: {
-                        permissions.requestMicrophoneAndSpeechPermissions()
-                    }
-                )
+                    title: "麦克风与语音",
+                    subtitle: "语音下达桌面指令（可选）",
+                    granted: permissions.hasMicrophonePermission && permissions.hasSpeechPermission
+                ) {
+                    permissions.requestMicrophoneAndSpeechPermissions()
+                }
+            }
+            .padding(12)
+            .background(Color.primary.opacity(0.04))
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
 
+            HStack {
                 if permissions.allCorePermissionsGranted {
-                    HStack(spacing: 8) {
-                        Image(systemName: "checkmark.seal.fill")
-                            .foregroundColor(.green)
-                        Text("核心权限（屏幕录制 + 辅助功能）已就绪，可以开始使用 AutoSky。")
-                            .font(.system(size: 11.5, weight: .medium))
-                            .foregroundColor(.green)
-                        Spacer()
-                    }
-                    .padding(8)
-                    .background(Color.green.opacity(0.1))
-                    .cornerRadius(8)
+                    Label("核心权限已就绪", systemImage: "checkmark.seal.fill")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundColor(.green)
                 } else {
-                    HStack(alignment: .center, spacing: 10) {
-                        Image(systemName: "info.circle.fill")
-                            .foregroundColor(.orange)
-                        Text("请为 dist/AutoSky.app 开启未授权的权限。若授权后状态未更新，请重启 AutoSky。")
-                            .font(.system(size: 11))
-                            .foregroundColor(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                        Spacer()
-                        Button("重启 AutoSky") {
-                            permissions.relaunchApp()
-                        }
-                        .controlSize(.small)
+                    Label("请先开启屏幕录制与辅助功能", systemImage: "exclamationmark.triangle.fill")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundColor(.orange)
+                }
+                Spacer()
+                Button("刷新") { permissions.refreshAll() }.controlSize(.small)
+                Button("重启生效") { permissions.relaunchApp() }.controlSize(.small)
+            }
+
+            // Compact Shortcuts
+            VStack(spacing: 8) {
+                shortcutRow("呼出 / 隐藏悬浮窗", keys: "⌘ ⇧ K")
+                Divider()
+                shortcutRow("紧急停止任务", keys: "⌘ ⇧ Esc")
+            }
+            .padding(12)
+            .background(Color.primary.opacity(0.04))
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        }
+    }
+
+    // MARK: - Shared Rows
+
+    private var apiKeyRow: some View {
+        fieldRow("API Key") {
+            HStack(spacing: 6) {
+                Group {
+                    if vm.showAPIKey {
+                        TextField("sk-...", text: $config.apiKey)
+                    } else {
+                        SecureField("sk-...", text: $config.apiKey)
                     }
-                    .padding(8)
-                    .background(Color.orange.opacity(0.1))
-                    .cornerRadius(8)
                 }
+                .textFieldStyle(.roundedBorder)
+
+                Button { vm.showAPIKey.toggle() } label: {
+                    Image(systemName: vm.showAPIKey ? "eye.slash" : "eye")
+                        .foregroundColor(.secondary)
+                }
+                .buttonStyle(.borderless)
             }
-            .padding(10)
         }
     }
 
-    private var shortcutsSection: some View {
-        GroupBox(label: Label("全局快捷键", systemImage: "command")) {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    Text("唤起 / 隐藏悬浮胶囊")
-                    Spacer()
-                    Text("⌘ ⇧ K")
-                        .font(.system(size: 12, weight: .semibold, design: .monospaced))
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .background(Color.primary.opacity(0.08))
-                        .cornerRadius(6)
-                }
-                HStack {
-                    Text("紧急停止当前任务（随时接管）")
-                    Spacer()
-                    Text("双击 Esc 或 ⌘⇧Esc")
-                        .font(.system(size: 12, weight: .semibold, design: .monospaced))
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .background(Color.red.opacity(0.15))
-                        .foregroundColor(.red)
-                        .cornerRadius(6)
-                }
-            }
-            .padding(10)
+    private func fieldRow<Content: View>(_ label: String, @ViewBuilder content: () -> Content) -> some View {
+        HStack(spacing: 10) {
+            Text(label)
+                .font(.system(size: 12.5))
+                .foregroundColor(.secondary)
+                .frame(width: 68, alignment: .leading)
+            content()
         }
     }
 
-    private func permissionRow(
-        title: String,
-        subtitle: String,
-        granted: Bool,
-        actionTitle: String,
-        action: @escaping () -> Void
-    ) -> some View {
-        HStack {
+    private func permissionRow(title: String, subtitle: String, granted: Bool, action: @escaping () -> Void) -> some View {
+        HStack(spacing: 10) {
             Image(systemName: granted ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
                 .foregroundColor(granted ? .green : .orange)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(.system(size: 12.5, weight: .semibold))
-                Text(subtitle)
-                    .font(.system(size: 11))
-                    .foregroundColor(.secondary)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title).font(.system(size: 12.5, weight: .semibold))
+                Text(subtitle).font(.system(size: 11)).foregroundColor(.secondary)
             }
             Spacer()
             if granted {
@@ -428,11 +403,25 @@ struct SettingsView: View {
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundColor(.green)
             } else {
-                Button(actionTitle, action: action)
-                    .controlSize(.small)
+                Button("去授权", action: action).controlSize(.small)
             }
         }
     }
+
+    private func shortcutRow(_ title: String, keys: String) -> some View {
+        HStack {
+            Text(title).font(.system(size: 12.5))
+            Spacer()
+            Text(keys)
+                .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
+                .padding(.horizontal, 8)
+                .padding(.vertical, 2)
+                .background(Color.primary.opacity(0.08))
+                .cornerRadius(5)
+        }
+    }
+
+    // MARK: - Actions
 
     private func refreshCodexStatus() {
         vm.codexStatus = .checking
@@ -479,7 +468,7 @@ struct SettingsView: View {
                         apiProtocol: apiProtocol
                     )
                     state.testSucceeded = true
-                    state.testResult = "已连通：\(reply)"
+                    state.testResult = "已连通 · \(reply)"
                 } catch {
                     state.testSucceeded = false
                     state.testResult = error.localizedDescription
@@ -507,7 +496,7 @@ struct SettingsView: View {
         client.onSessionReady = {
             Task { @MainActor in
                 state.testSucceeded = true
-                state.testResult = "Realtime 已连接（未采集屏幕和语音）"
+                state.testResult = "Realtime WebSocket 已连通"
             }
         }
         client.onError = { message in

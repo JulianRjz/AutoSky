@@ -42,19 +42,16 @@ enum TransportEngineMode: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .httpResponses:
-            return "HTTP Responses SSE（OpenAI / 兼容 API）"
-        case .chatgptPlan:
-            return "ChatGPT 订阅（免 API Key · 本机 Codex CLI）"
-        case .omniRealtime:
-            return "Qwen Omni Realtime 全双工（WebSocket 语音+视频）"
+        case .httpResponses: return "API 模型"
+        case .chatgptPlan: return "ChatGPT 订阅"
+        case .omniRealtime: return "Realtime 语音"
         }
     }
 
     var shortBadge: String {
         switch self {
-        case .httpResponses: return "Responses SSE"
-        case .chatgptPlan: return "ChatGPT Plan"
+        case .httpResponses: return "API"
+        case .chatgptPlan: return "ChatGPT"
         case .omniRealtime: return "Realtime"
         }
     }
