@@ -73,43 +73,6 @@ struct ScreenOverlayView: View {
                                 anim.glowPhase = true
                             }
                         }
-
-                    // Top floating status pill
-                    if !state.statusBanner.isEmpty {
-                        HStack(spacing: 8) {
-                            Circle()
-                                .fill(liveStream.isStreaming ? Color.red : Color.cyan)
-                                .frame(width: 8, height: 8)
-                                .shadow(color: liveStream.isStreaming ? .red : .cyan, radius: 5)
-                            Text(liveStream.isStreaming ? String(format: "LIVE %.1ffps", liveStream.actualFPS) : "AutoSky")
-                                .font(.system(size: 11.5, weight: .bold, design: .monospaced))
-                                .foregroundColor(liveStream.isStreaming ? .red : .cyan)
-                            Text(state.statusBanner)
-                                .font(.system(size: 12, weight: .medium))
-                                .foregroundColor(.white)
-                                .lineLimit(1)
-                            Text("双击 Esc / 动鼠标 接管")
-                                .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                                .foregroundColor(.white.opacity(0.68))
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 2)
-                                .background(Color.white.opacity(0.12))
-                                .clipShape(Capsule())
-                        }
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 7)
-                        .background(
-                            Capsule()
-                                .fill(Color.black.opacity(0.76))
-                                .overlay(
-                                    Capsule()
-                                        .stroke(Color.cyan.opacity(0.45), lineWidth: 1)
-                                )
-                        )
-                        .shadow(color: .black.opacity(0.35), radius: 12, y: 4)
-                        .frame(maxWidth: .infinity)
-                        .padding(.top, 38)
-                    }
                 }
 
                 // Active visual annotation (highlight box + target reticle + drag line + label)

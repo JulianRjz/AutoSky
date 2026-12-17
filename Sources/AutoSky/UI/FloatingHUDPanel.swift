@@ -17,11 +17,11 @@ final class FloatingHUDPanelController {
             return
         }
 
-        let initialSize = hudVM.targetSize
+        let initialSize = hudVM.targetSize(isLiveActive: SkydiveAgentEngine.shared.status.isActive || SkydiveAgentEngine.shared.status == .paused)
         let screenFrame = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
-        // Start comfortably near bottom-center like Skydive
+        // Dock cleanly near top-center like macOS Dynamic Island / Skydive
         let originX = screenFrame.midX - initialSize.width / 2
-        let originY = screenFrame.minY + 76
+        let originY = screenFrame.maxY - initialSize.height - 14
 
         let newPanel = KeyableHUDPanel(
             contentRect: NSRect(x: originX, y: originY, width: initialSize.width, height: initialSize.height),

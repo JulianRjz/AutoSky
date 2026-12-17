@@ -6,11 +6,14 @@ final class FloatingHUDViewModel: ObservableObject {
     @Published var isExpanded: Bool = false
     @Published var showLogs: Bool = false
 
-    var targetSize: CGSize {
-        if !isExpanded {
-            return CGSize(width: 64, height: 64)
+    func targetSize(isLiveActive: Bool) -> CGSize {
+        if isExpanded {
+            return CGSize(width: 520, height: showLogs ? 336 : 96)
         }
-        return CGSize(width: 520, height: showLogs ? 336 : 96)
+        if isLiveActive {
+            return CGSize(width: 472, height: 52)
+        }
+        return CGSize(width: 64, height: 64)
     }
 }
 
@@ -246,22 +249,36 @@ struct FloatingHUDView: View {
     @ObservedObject var speech: SpeechService
     @ObservedObject var config: AppConfig
     @ObservedObject var liveStream = LiveScreenStreamService.shared
+    @ObservedObject var overlayState = OverlayState.shared
 
     let onOpenSettings: () -> Void
     let onResize: (CGSize) -> Void
 
     @FocusState private var isInputFocused: Bool
 
+    private var isLiveBarActive: Bool {
+        engine.status.isActive
+            || engine.status == .paused
+            || speech.isListening
+            || engine.isLiveVoiceStreaming
+    }
+
+    private func syncPanelSize() {
+        onResize(vm.targetSize(isLiveActive: isLiveBarActive))
+    }
+
     var body: some View {
         Group {
-            if !vm.isExpanded {
-                collapsedOrbView
-            } else {
+            if vm.isExpanded {
                 expandedCapsuleView
+            } else if isLiveBarActive {
+                liveActionBarView
+            } else {
+                collapsedOrbView
             }
         }
         .onChange(of: vm.isExpanded) { _, expanded in
-            onResize(vm.targetSize)
+            syncPanelSize()
             if expanded {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
                     isInputFocused = true
@@ -269,7 +286,13 @@ struct FloatingHUDView: View {
             }
         }
         .onChange(of: vm.showLogs) { _, _ in
-            onResize(vm.targetSize)
+            syncPanelSize()
+        }
+        .onChange(of: speech.isListening) { _, _ in
+            syncPanelSize()
+        }
+        .onChange(of: engine.isLiveVoiceStreaming) { _, _ in
+            syncPanelSize()
         }
         .onChange(of: engine.status) { _, newStatus in
             // Auto-expand when waiting for user confirmation or on error so user sees it immediately
@@ -278,7 +301,148 @@ struct FloatingHUDView: View {
             } else if case .error = newStatus, !vm.isExpanded {
                 vm.isExpanded = true
             }
+            syncPanelSize()
         }
+    }
+
+    // MARK: - Unified Live Action Bar (Orb + Top Docked Action Bar)
+
+    private var liveActionBarView: some View {
+        HStack(spacing: 10) {
+            // Live 3D orb fused on the left — click to expand full command capsule
+            Button {
+                withAnimation(.spring(response: 0.3, dampingFraction: 0.84)) {
+                    vm.isExpanded = true
+                }
+            } label: {
+                SkydiveOrbView(
+                    status: engine.status,
+                    isListening: speech.isListening || engine.isLiveVoiceStreaming,
+                    size: 32
+                )
+                .frame(width: 34, height: 34)
+            }
+            .buttonStyle(.plain)
+            .help("展开指令输入框与执行日志 (⌘⇧K)")
+
+            // Live status + current action text (tap to expand)
+            VStack(alignment: .leading, spacing: 1.5) {
+                HStack(spacing: 6) {
+                    if liveStream.isStreaming {
+                        HStack(spacing: 3.5) {
+                            Circle()
+                                .fill(Color.red)
+                                .frame(width: 5.5, height: 5.5)
+                            Text(String(format: "LIVE %.1f", liveStream.actualFPS))
+                                .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+                                .foregroundColor(.red.opacity(0.95))
+                        }
+                    } else {
+                        Text(engine.status == .paused ? "已暂停" : "AutoSky")
+                            .font(.system(size: 10, weight: .bold, design: .monospaced))
+                            .foregroundColor(engine.status == .paused ? .orange : .cyan)
+                    }
+
+                    if engine.stepCount > 0 {
+                        Text("第 \(engine.stepCount) 步")
+                            .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
+                            .foregroundColor(.white.opacity(0.65))
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1)
+                            .background(Color.white.opacity(0.10))
+                            .clipShape(Capsule())
+                    }
+
+                    Spacer(minLength: 0)
+                }
+
+                Text(liveBarHeadline)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundColor(.white.opacity(0.95))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+            .contentShape(Rectangle())
+            .onTapGesture {
+                withAnimation(.spring(response: 0.3, dampingFraction: 0.84)) {
+                    vm.isExpanded = true
+                    vm.showLogs = true
+                }
+            }
+
+            // Quick interactive controls right on the bar
+            HStack(spacing: 6) {
+                if engine.status.isActive || engine.status == .paused {
+                    Button(action: { engine.togglePause() }) {
+                        Image(systemName: engine.status == .paused ? "play.fill" : "pause.fill")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundColor(.orange)
+                            .frame(width: 26, height: 26)
+                            .background(Color.orange.opacity(0.18))
+                            .clipShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(engine.status == .paused ? "继续执行" : "暂停执行")
+
+                    Button(action: { engine.emergencyStop() }) {
+                        Image(systemName: "stop.fill")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundColor(.white)
+                            .frame(width: 26, height: 26)
+                            .background(Color.red.opacity(0.9))
+                            .clipShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("停止任务 (⌘⇧Esc)")
+                }
+
+                Button {
+                    withAnimation(.spring(response: 0.3, dampingFraction: 0.84)) {
+                        vm.isExpanded = true
+                    }
+                } label: {
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundColor(.white.opacity(0.75))
+                        .frame(width: 24, height: 24)
+                        .background(Color.white.opacity(0.10))
+                        .clipShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .help("展开输入与步骤清单")
+            }
+        }
+        .padding(.leading, 8)
+        .padding(.trailing, 10)
+        .frame(width: 464, height: 46)
+        .background(
+            Capsule()
+                .fill(Color.black.opacity(0.76))
+                .background(.ultraThinMaterial, in: Capsule())
+        )
+        .clipShape(Capsule())
+        .overlay(
+            Capsule()
+                .strokeBorder(
+                    LinearGradient(
+                        colors: engine.status == .paused
+                            ? [Color.orange.opacity(0.7), Color.white.opacity(0.18)]
+                            : [Color.cyan.opacity(0.65), Color.indigo.opacity(0.45), Color.white.opacity(0.22)],
+                        startPoint: .leading,
+                        endPoint: .trailing
+                    ),
+                    lineWidth: 1.0
+                )
+        )
+        .padding(3)
+        .background(Color.clear)
+    }
+
+    private var liveBarHeadline: String {
+        if !engine.progress.isEmpty { return engine.progress }
+        if !overlayState.statusBanner.isEmpty { return overlayState.statusBanner }
+        if !engine.currentGoal.isEmpty { return engine.currentGoal }
+        return statusSubtitle
     }
 
     // MARK: - Collapsed Skydive Floating Orb
@@ -610,6 +774,11 @@ struct FloatingHUDView: View {
         }
         vm.inputText = ""
         engine.submitInstruction(trimmed)
+        if !vm.showLogs {
+            withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
+                vm.isExpanded = false
+            }
+        }
     }
 
     private func handleVoiceTap() {
