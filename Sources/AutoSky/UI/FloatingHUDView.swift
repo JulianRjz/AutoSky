@@ -14,111 +14,228 @@ final class FloatingHUDViewModel: ObservableObject {
     }
 }
 
-/// Skydive-inspired breathing luminous crystal orb.
+/// Skydive / Siri-inspired fluid liquid-plasma 3D orb (zero outer shadow/box).
 struct SkydiveOrbView: View {
     let status: AgentStatus
     let isListening: Bool
     let size: CGFloat
 
-    private var primaryColor: Color {
-        if isListening { return Color(red: 1.0, green: 0.32, blue: 0.36) }
+    private var palette: (base: Color, c1: Color, c2: Color, c3: Color, core: Color) {
+        if isListening {
+            return (
+                Color(red: 0.18, green: 0.05, blue: 0.12),
+                Color(red: 1.00, green: 0.28, blue: 0.42),
+                Color(red: 1.00, green: 0.56, blue: 0.26),
+                Color(red: 0.92, green: 0.24, blue: 0.78),
+                Color(red: 1.00, green: 0.88, blue: 0.86)
+            )
+        }
         switch status {
-        case .idle: return Color(red: 0.22, green: 0.72, blue: 1.0)
-        case .capturing, .thinking, .acting: return Color(red: 0.16, green: 0.85, blue: 0.98)
-        case .paused: return Color(red: 1.0, green: 0.62, blue: 0.20)
-        case .waitingUser: return Color(red: 0.98, green: 0.80, blue: 0.22)
-        case .error: return Color(red: 1.0, green: 0.30, blue: 0.34)
+        case .idle:
+            return (
+                Color(red: 0.05, green: 0.10, blue: 0.22),
+                Color(red: 0.18, green: 0.78, blue: 1.00),
+                Color(red: 0.44, green: 0.42, blue: 1.00),
+                Color(red: 0.14, green: 0.92, blue: 0.84),
+                Color(red: 0.88, green: 0.97, blue: 1.00)
+            )
+        case .capturing, .thinking, .acting:
+            return (
+                Color(red: 0.04, green: 0.12, blue: 0.24),
+                Color(red: 0.08, green: 0.90, blue: 1.00),
+                Color(red: 0.48, green: 0.34, blue: 1.00),
+                Color(red: 0.22, green: 1.00, blue: 0.76),
+                Color(red: 0.94, green: 1.00, blue: 1.00)
+            )
+        case .paused:
+            return (
+                Color(red: 0.18, green: 0.10, blue: 0.04),
+                Color(red: 1.00, green: 0.64, blue: 0.18),
+                Color(red: 0.98, green: 0.42, blue: 0.22),
+                Color(red: 1.00, green: 0.82, blue: 0.36),
+                Color(red: 1.00, green: 0.95, blue: 0.84)
+            )
+        case .waitingUser:
+            return (
+                Color(red: 0.18, green: 0.13, blue: 0.03),
+                Color(red: 1.00, green: 0.82, blue: 0.20),
+                Color(red: 1.00, green: 0.54, blue: 0.18),
+                Color(red: 0.98, green: 0.92, blue: 0.48),
+                Color(red: 1.00, green: 0.98, blue: 0.88)
+            )
+        case .error:
+            return (
+                Color(red: 0.20, green: 0.04, blue: 0.08),
+                Color(red: 1.00, green: 0.24, blue: 0.32),
+                Color(red: 0.88, green: 0.16, blue: 0.44),
+                Color(red: 1.00, green: 0.48, blue: 0.36),
+                Color(red: 1.00, green: 0.86, blue: 0.88)
+            )
         }
     }
 
-    private var secondaryColor: Color {
-        if isListening { return Color(red: 1.0, green: 0.52, blue: 0.28) }
+    private var speed: Double {
+        if isListening { return 2.8 }
+        if status.isActive { return 2.4 }
+        return 0.95
+    }
+
+    private var overlayGlyph: String? {
         switch status {
-        case .idle: return Color(red: 0.38, green: 0.42, blue: 1.0)
-        case .capturing, .thinking, .acting: return Color(red: 0.42, green: 0.35, blue: 1.0)
-        case .paused: return Color(red: 0.95, green: 0.40, blue: 0.18)
-        case .waitingUser: return Color(red: 1.0, green: 0.56, blue: 0.18)
-        case .error: return Color(red: 0.82, green: 0.16, blue: 0.38)
-        }
-    }
-
-    private var isActiveMotion: Bool {
-        isListening || status.isActive
-    }
-
-    var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { context in
-            let t = context.date.timeIntervalSinceReferenceDate
-            let breatheScale = 1.0 + 0.03 * sin(t * (isActiveMotion ? 4.2 : 2.0))
-            let spinDegrees = (t * 140.0).truncatingRemainder(dividingBy: 360.0)
-
-            ZStack {
-                // Rotating luminous energy ring when active
-                if isActiveMotion {
-                    Circle()
-                        .stroke(
-                            AngularGradient(
-                                colors: [primaryColor, secondaryColor, .white.opacity(0.9), primaryColor],
-                                center: .center
-                            ),
-                            lineWidth: max(2.0, size * 0.065)
-                        )
-                        .frame(width: size * 1.12, height: size * 1.12)
-                        .rotationEffect(.degrees(spinDegrees))
-                }
-
-                // Core translucent 3D orb body (no outer shadow or aura)
-                Circle()
-                    .fill(
-                        LinearGradient(
-                            colors: [primaryColor, secondaryColor],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
-                    .frame(width: size, height: size)
-                    .scaleEffect(breatheScale)
-                    .overlay(
-                        Circle()
-                            .fill(
-                                RadialGradient(
-                                    colors: [.white.opacity(0.55), .clear],
-                                    center: UnitPoint(x: 0.34, y: 0.28),
-                                    startRadius: 1,
-                                    endRadius: size * 0.55
-                                )
-                            )
-                            .scaleEffect(breatheScale)
-                    )
-                    .overlay(
-                        Circle()
-                            .strokeBorder(
-                                LinearGradient(
-                                    colors: [.white.opacity(0.8), .white.opacity(0.15)],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                ),
-                                lineWidth: 1.2
-                            )
-                            .scaleEffect(breatheScale)
-                    )
-
-                // Minimal center glyph
-                Image(systemName: centerIcon)
-                    .font(.system(size: size * 0.36, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.95))
-            }
-        }
-    }
-
-    private var centerIcon: String {
-        if isListening { return "waveform" }
-        switch status {
-        case .idle: return "sparkles"
-        case .capturing, .thinking, .acting: return "sparkles"
         case .paused: return "pause.fill"
         case .waitingUser: return "questionmark"
         case .error: return "exclamationmark"
+        default: return nil
+        }
+    }
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 60.0)) { context in
+            let t = context.date.timeIntervalSinceReferenceDate * speed
+            let pal = palette
+            let r = size
+            // Gentle liquid droplet squish & float
+            let scaleX = 1.0 + 0.028 * sin(t * 1.4)
+            let scaleY = 1.0 - 0.028 * sin(t * 1.4)
+            let floatY = (size > 36 ? 1.6 : 0.0) * sin(t * 1.1)
+
+            ZStack {
+                // Deep translucent glass sphere with swirling internal plasma blobs
+                ZStack {
+                    // Deep base
+                    Circle().fill(pal.base)
+
+                    // Fluid plasma blob 1 (orbiting)
+                    Circle()
+                        .fill(
+                            RadialGradient(
+                                colors: [pal.c1.opacity(0.95), pal.c1.opacity(0.0)],
+                                center: .center,
+                                startRadius: 0,
+                                endRadius: r * 0.56
+                            )
+                        )
+                        .frame(width: r * 1.12, height: r * 1.12)
+                        .offset(
+                            x: r * 0.24 * cos(t * 1.15),
+                            y: r * 0.24 * sin(t * 0.92)
+                        )
+                        .blendMode(.plusLighter)
+
+                    // Fluid plasma blob 2 (counter-orbiting)
+                    Circle()
+                        .fill(
+                            RadialGradient(
+                                colors: [pal.c2.opacity(0.92), pal.c2.opacity(0.0)],
+                                center: .center,
+                                startRadius: 0,
+                                endRadius: r * 0.54
+                            )
+                        )
+                        .frame(width: r * 1.08, height: r * 1.08)
+                        .offset(
+                            x: r * 0.26 * cos(-t * 0.85 + 2.1),
+                            y: r * 0.22 * sin(t * 1.32 + 1.2)
+                        )
+                        .blendMode(.plusLighter)
+
+                    // Fluid plasma blob 3 (harmonic shimmer)
+                    Circle()
+                        .fill(
+                            RadialGradient(
+                                colors: [pal.c3.opacity(0.85), pal.c3.opacity(0.0)],
+                                center: .center,
+                                startRadius: 0,
+                                endRadius: r * 0.48
+                            )
+                        )
+                        .frame(width: r * 0.96, height: r * 0.96)
+                        .offset(
+                            x: r * 0.20 * sin(t * 1.65 + 0.7),
+                            y: r * 0.25 * cos(t * 1.05 + 3.4)
+                        )
+                        .blendMode(.plusLighter)
+
+                    // Luminous breathing heart core
+                    Circle()
+                        .fill(
+                            RadialGradient(
+                                colors: [pal.core.opacity(0.85), pal.core.opacity(0.0)],
+                                center: .center,
+                                startRadius: 0,
+                                endRadius: r * 0.34
+                            )
+                        )
+                        .frame(width: r * 0.68, height: r * 0.68)
+                        .scaleEffect(0.88 + 0.18 * sin(t * 2.1))
+                        .offset(
+                            x: r * 0.08 * cos(t * 1.8),
+                            y: r * 0.08 * sin(t * 1.5)
+                        )
+                        .blendMode(.plusLighter)
+
+                    // Subtle swirling caustic ribbon
+                    Circle()
+                        .stroke(
+                            AngularGradient(
+                                colors: [.clear, pal.core.opacity(0.55), pal.c1.opacity(0.4), .clear, pal.c3.opacity(0.45), .clear],
+                                center: .center
+                            ),
+                            lineWidth: max(1.5, r * 0.08)
+                        )
+                        .frame(width: r * 0.76, height: r * 0.76)
+                        .blur(radius: r * 0.06)
+                        .rotationEffect(.degrees((t * 75).truncatingRemainder(dividingBy: 360)))
+                        .blendMode(.plusLighter)
+
+                    // Crisp liquid-glass top specular crescent
+                    Ellipse()
+                        .fill(
+                            LinearGradient(
+                                colors: [.white.opacity(0.65), .white.opacity(0.0)],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                        )
+                        .frame(width: r * 0.58, height: r * 0.28)
+                        .offset(y: -r * 0.26)
+                        .blur(radius: r * 0.025)
+
+                    // Bottom internal caustic reflection
+                    Ellipse()
+                        .fill(
+                            LinearGradient(
+                                colors: [.clear, pal.c1.opacity(0.55)],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                        )
+                        .frame(width: r * 0.56, height: r * 0.20)
+                        .offset(y: r * 0.32)
+                        .blur(radius: r * 0.04)
+                }
+                .frame(width: r, height: r)
+                .clipShape(Circle())
+                .overlay(
+                    Circle()
+                        .strokeBorder(
+                            LinearGradient(
+                                colors: [.white.opacity(0.75), .white.opacity(0.18), pal.c1.opacity(0.45)],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            ),
+                            lineWidth: 1.0
+                        )
+                )
+                .scaleEffect(x: scaleX, y: scaleY)
+                .offset(y: floatY)
+
+                if let glyph = overlayGlyph {
+                    Image(systemName: glyph)
+                        .font(.system(size: r * 0.34, weight: .bold))
+                        .foregroundStyle(.white.opacity(0.95))
+                }
+            }
         }
     }
 }
