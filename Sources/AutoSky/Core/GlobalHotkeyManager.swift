@@ -14,6 +14,7 @@ final class GlobalHotkeyManager {
 
     var onEmergencyStop: (() -> Void)?
     var onToggleHUD: (() -> Void)?
+    var onToggleVoice: (() -> Void)?
     var onPhysicalMouseOverride: (() -> Void)?
 
     private init() {}
@@ -85,6 +86,14 @@ final class GlobalHotkeyManager {
         if isCmdShift && event.keyCode == UInt16(kVK_ANSI_K) {
             Task { @MainActor in
                 self.onToggleHUD?()
+            }
+            return true
+        }
+
+        // Option + Space => Toggle hands-free voice conversation (all modes)
+        if flags == .option && event.keyCode == UInt16(kVK_Space) {
+            Task { @MainActor in
+                self.onToggleVoice?()
             }
             return true
         }

@@ -1,6 +1,20 @@
 import Foundation
 import Combine
 
+enum TTSProviderMode: String, CaseIterable, Identifiable {
+    case cloudAPI = "cloud_api"
+    case systemEnhanced = "system_enhanced"
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .cloudAPI: return "云端拟人音色"
+        case .systemEnhanced: return "系统自然音色"
+        }
+    }
+}
+
 enum PlanningEffort: String, CaseIterable, Identifiable {
     case adaptive = "adaptive"
     case none = "none"
@@ -83,6 +97,24 @@ final class AppConfig: ObservableObject {
     @Published var speakResponses: Bool {
         didSet { defaults.set(speakResponses, forKey: "autosky.speakResponses") }
     }
+    @Published var ttsProvider: TTSProviderMode {
+        didSet { defaults.set(ttsProvider.rawValue, forKey: "autosky.ttsProvider") }
+    }
+    @Published var ttsModel: String {
+        didSet { defaults.set(ttsModel, forKey: "autosky.ttsModel") }
+    }
+    @Published var ttsVoice: String {
+        didSet { defaults.set(ttsVoice, forKey: "autosky.ttsVoice") }
+    }
+    @Published var ttsBaseURL: String {
+        didSet { defaults.set(ttsBaseURL, forKey: "autosky.ttsBaseURL") }
+    }
+    @Published var ttsAPIKey: String {
+        didSet { defaults.set(ttsAPIKey, forKey: "autosky.ttsAPIKey") }
+    }
+    @Published var ttsSystemVoiceID: String {
+        didSet { defaults.set(ttsSystemVoiceID, forKey: "autosky.ttsSystemVoiceID") }
+    }
     @Published var showOverlayAnnotations: Bool {
         didSet { defaults.set(showOverlayAnnotations, forKey: "autosky.showOverlayAnnotations") }
     }
@@ -147,8 +179,16 @@ final class AppConfig: ObservableObject {
         if defaults.object(forKey: "autosky.speakResponses") != nil {
             self.speakResponses = defaults.bool(forKey: "autosky.speakResponses")
         } else {
-            self.speakResponses = false
+            self.speakResponses = true
         }
+
+        let savedTTS = defaults.string(forKey: "autosky.ttsProvider") ?? TTSProviderMode.cloudAPI.rawValue
+        self.ttsProvider = TTSProviderMode(rawValue: savedTTS) ?? .cloudAPI
+        self.ttsModel = defaults.string(forKey: "autosky.ttsModel") ?? "tts-1"
+        self.ttsVoice = defaults.string(forKey: "autosky.ttsVoice") ?? "nova"
+        self.ttsBaseURL = defaults.string(forKey: "autosky.ttsBaseURL") ?? ""
+        self.ttsAPIKey = defaults.string(forKey: "autosky.ttsAPIKey") ?? ""
+        self.ttsSystemVoiceID = defaults.string(forKey: "autosky.ttsSystemVoiceID") ?? ""
 
         if defaults.object(forKey: "autosky.showOverlayAnnotations") != nil {
             self.showOverlayAnnotations = defaults.bool(forKey: "autosky.showOverlayAnnotations")

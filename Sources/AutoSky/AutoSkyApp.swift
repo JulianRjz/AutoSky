@@ -38,6 +38,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self?.openSettingsWindow()
             })
         }
+        GlobalHotkeyManager.shared.onToggleVoice = {
+            let mode = AppConfig.shared.engineMode
+            if mode == .omniRealtime {
+                SkydiveAgentEngine.shared.toggleLiveVoiceSession()
+            } else {
+                SpeechService.shared.toggleContinuousConversation { finalText in
+                    SkydiveAgentEngine.shared.submitInstruction(finalText)
+                }
+            }
+        }
         GlobalHotkeyManager.shared.start()
 
         PermissionsManager.shared.onAccessibilityGranted = {
@@ -83,6 +93,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let menu = NSMenu()
         menu.addItem(withTitle: "显示 / 隐藏悬浮胶囊 (⌘⇧K)", action: #selector(menuToggleHUD), keyEquivalent: "")
+        menu.addItem(withTitle: "开启 / 关闭语音对话 (⌥Space)", action: #selector(menuToggleVoice), keyEquivalent: "")
         menu.addItem(withTitle: "紧急停止任务 (⌘⇧Esc)", action: #selector(menuEmergencyStop), keyEquivalent: "")
         menu.addItem(.separator())
         menu.addItem(withTitle: "设置与权限...", action: #selector(menuOpenSettings), keyEquivalent: ",")
@@ -100,6 +111,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         FloatingHUDPanelController.shared.toggleHUD(onOpenSettings: { [weak self] in
             self?.openSettingsWindow()
         })
+    }
+
+    @objc private func menuToggleVoice() {
+        GlobalHotkeyManager.shared.onToggleVoice?()
     }
 
     @objc private func menuEmergencyStop() {

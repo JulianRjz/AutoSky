@@ -260,6 +260,8 @@ struct FloatingHUDView: View {
         engine.status.isActive
             || engine.status == .paused
             || speech.isListening
+            || speech.isContinuousMode
+            || speech.isSpeaking
             || engine.isLiveVoiceStreaming
     }
 
@@ -289,6 +291,12 @@ struct FloatingHUDView: View {
             syncPanelSize()
         }
         .onChange(of: speech.isListening) { _, _ in
+            syncPanelSize()
+        }
+        .onChange(of: speech.isContinuousMode) { _, _ in
+            syncPanelSize()
+        }
+        .onChange(of: speech.isSpeaking) { _, _ in
             syncPanelSize()
         }
         .onChange(of: engine.isLiveVoiceStreaming) { _, _ in
@@ -328,7 +336,20 @@ struct FloatingHUDView: View {
             // Live status + current action text (tap to expand)
             VStack(alignment: .leading, spacing: 1.5) {
                 HStack(spacing: 6) {
-                    if liveStream.isStreaming {
+                    if speech.isSpeaking {
+                        Text("🔊 播报中")
+                            .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+                            .foregroundColor(.mint)
+                    } else if speech.isListening || speech.isContinuousMode {
+                        HStack(spacing: 3.5) {
+                            Circle()
+                                .fill(Color.pink)
+                                .frame(width: 5.5, height: 5.5)
+                            Text("随时对话中")
+                                .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+                                .foregroundColor(.pink.opacity(0.95))
+                        }
+                    } else if liveStream.isStreaming {
                         HStack(spacing: 3.5) {
                             Circle()
                                 .fill(Color.red)
@@ -372,6 +393,18 @@ struct FloatingHUDView: View {
 
             // Quick interactive controls right on the bar
             HStack(spacing: 6) {
+                Button(action: handleVoiceTap) {
+                    let voiceOn = speech.isListening || speech.isContinuousMode || engine.isLiveVoiceStreaming
+                    Image(systemName: voiceOn ? "waveform.circle.fill" : "mic.fill")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundColor(voiceOn ? .white : .white.opacity(0.85))
+                        .frame(width: 26, height: 26)
+                        .background(voiceOn ? Color.pink : Color.white.opacity(0.12))
+                        .clipShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .help("开启 / 关闭随时语音对话 (⌥Space)")
+
                 if engine.status.isActive || engine.status == .paused {
                     Button(action: { engine.togglePause() }) {
                         Image(systemName: engine.status == .paused ? "play.fill" : "pause.fill")
@@ -439,9 +472,12 @@ struct FloatingHUDView: View {
     }
 
     private var liveBarHeadline: String {
+        if speech.isListening && !speech.transcript.isEmpty { return "「\(speech.transcript)」" }
+        if speech.isSpeaking && !engine.lastAssistantMessage.isEmpty { return engine.lastAssistantMessage }
         if !engine.progress.isEmpty { return engine.progress }
         if !overlayState.statusBanner.isEmpty { return overlayState.statusBanner }
         if !engine.currentGoal.isEmpty { return engine.currentGoal }
+        if speech.isContinuousMode { return "请直接说话，说完停顿 1 秒自动执行 (⌥Space 关闭)" }
         return statusSubtitle
     }
 
@@ -501,16 +537,16 @@ struct FloatingHUDView: View {
 
                     // Voice mic
                     Button(action: handleVoiceTap) {
-                        let micActive = speech.isListening || engine.isLiveVoiceStreaming
+                        let micActive = speech.isListening || speech.isContinuousMode || engine.isLiveVoiceStreaming
                         Image(systemName: micActive ? "waveform.circle.fill" : "mic.fill")
                             .font(.system(size: 15, weight: .semibold))
-                            .foregroundColor(micActive ? .red : .secondary)
+                            .foregroundColor(micActive ? .pink : .secondary)
                             .frame(width: 30, height: 30)
-                            .background(micActive ? Color.red.opacity(0.16) : Color.primary.opacity(0.06))
+                            .background(micActive ? Color.pink.opacity(0.16) : Color.primary.opacity(0.06))
                             .clipShape(Circle())
                     }
                     .buttonStyle(.plain)
-                    .help(engine.isLiveVoiceStreaming ? "关闭实时语音" : "语音指令")
+                    .help(engine.isLiveVoiceStreaming || speech.isContinuousMode ? "关闭随时语音对话 (⌥Space)" : "开启随时语音对话 (⌥Space)")
 
                     // Action controls
                     if engine.status.isActive || engine.status == .paused {
@@ -783,9 +819,14 @@ struct FloatingHUDView: View {
 
     private func handleVoiceTap() {
         if config.engineMode == .httpResponses || config.engineMode == .chatgptPlan {
-            speech.toggleListening { finalText in
+            SpeechService.shared.toggleContinuousConversation { finalText in
                 vm.inputText = ""
                 engine.submitInstruction(finalText)
+            }
+            if SpeechService.shared.isContinuousMode && !vm.showLogs {
+                withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
+                    vm.isExpanded = false
+                }
             }
             return
         }

@@ -183,6 +183,7 @@ final class SkydiveAgentEngine: ObservableObject {
         planChecklist = []
         routeLabel = ""
         LiveScreenStreamService.setLastPointerNormPoint(nil)
+        SpeechService.shared.stopSpeaking()
         OverlayState.shared.resetAll()
     }
 
@@ -543,7 +544,9 @@ final class SkydiveAgentEngine: ObservableObject {
                 status = .idle
                 OverlayState.shared.resetAll()
                 appendLog(kind: .done, title: "任务完成", detail: reply)
-                if config.speakResponses { SpeechService.shared.speak(reply) }
+                if config.speakResponses || SpeechService.shared.isContinuousMode {
+                    SpeechService.shared.speak(reply)
+                }
                 return
             }
 
@@ -560,7 +563,9 @@ final class SkydiveAgentEngine: ObservableObject {
                     )
                 }
                 appendLog(kind: .system, title: "等待确认", detail: question)
-                if config.speakResponses { SpeechService.shared.speak(question) }
+                if config.speakResponses || SpeechService.shared.isContinuousMode {
+                    SpeechService.shared.speak(question)
+                }
                 return
             }
 

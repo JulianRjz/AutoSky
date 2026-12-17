@@ -102,6 +102,7 @@ On first launch, open **AutoSky Settings** (`⌘,` or menu bar icon → *设置�
 | Shortcut | Action |
 |---|---|
 | `⌘⇧K` | Show / Hide floating HUD capsule |
+| `⌥Space` | Toggle hands-free continuous voice conversation (all modes + neural TTS) |
 | `⌘⇧Esc` | Emergency stop current task |
 | Move physical mouse | Auto-pause and hand control back to you (configurable in Settings) |
 

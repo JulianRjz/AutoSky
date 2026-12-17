@@ -1,4 +1,5 @@
 import SwiftUI
+import AVFoundation
 
 enum SettingsTab: String, CaseIterable, Identifiable {
     case model = "模型"
@@ -240,8 +241,69 @@ struct SettingsView: View {
                 Toggle("屏幕高亮标注（显示目标框与提示）", isOn: $config.showOverlayAnnotations)
                 Divider()
                 Toggle("辅助功能树精准定位（Set-of-Mark）", isOn: $config.useAccessibilityTree)
+            }
+            .padding(12)
+            .background(Color.primary.opacity(0.04))
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+
+            // Voice & Human-like TTS card
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Toggle("语音回复（随时对话 ⌥Space 自动播报）", isOn: $config.speakResponses)
+                    Spacer()
+                    Button("试听") {
+                        SpeechService.shared.speak("你好，我是 AutoSky，随时可以和我对话操控电脑。")
+                    }
+                    .controlSize(.small)
+                }
+
                 Divider()
-                Toggle("任务完成后语音播报", isOn: $config.speakResponses)
+
+                fieldRow("音色来源") {
+                    Picker("", selection: $config.ttsProvider) {
+                        ForEach(TTSProviderMode.allCases) { mode in
+                            Text(mode.label).tag(mode)
+                        }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.segmented)
+                }
+
+                if config.ttsProvider == .cloudAPI {
+                    fieldRow("拟人音色") {
+                        Picker("", selection: $config.ttsVoice) {
+                            Text("Nova · 温暖女声").tag("nova")
+                            Text("Coral · 自然女声").tag("coral")
+                            Text("Shimmer · 清亮女声").tag("shimmer")
+                            Text("Alloy · 柔和中性").tag("alloy")
+                            Text("Echo · 沉稳男声").tag("echo")
+                            Text("Onyx · 磁性男声").tag("onyx")
+                        }
+                        .labelsHidden()
+                    }
+                    fieldRow("TTS 模型") {
+                        TextField("tts-1 或 gpt-4o-mini-tts", text: $config.ttsModel)
+                            .textFieldStyle(.roundedBorder)
+                    }
+                    Text("默认复用模型接口与 Key，若当前接口不支持 /audio/speech 将自动切换系统自然音色")
+                        .font(.system(size: 11))
+                        .foregroundColor(.secondary)
+                } else {
+                    let voices = SpeechService.availableSystemVoices(for: config.speechLocale)
+                    fieldRow("系统音色") {
+                        Picker("", selection: $config.ttsSystemVoiceID) {
+                            Text("自动选择最佳音色").tag("")
+                            ForEach(voices, id: \.identifier) { v in
+                                let qTag = v.quality == .premium ? " [高品质]" : (v.quality == .enhanced ? " [增强]" : "")
+                                Text("\(v.name)\(qTag)").tag(v.identifier)
+                            }
+                        }
+                        .labelsHidden()
+                    }
+                    Text("可在 macOS 系统设置 → 辅助功能 → 朗读内容 中下载 Siri / 增强中文音色")
+                        .font(.system(size: 11))
+                        .foregroundColor(.secondary)
+                }
             }
             .padding(12)
             .background(Color.primary.opacity(0.04))
@@ -291,6 +353,16 @@ struct SettingsView: View {
                         }
                         .labelsHidden()
                         .frame(width: 110)
+                    }
+
+                    fieldRow("TTS 地址") {
+                        TextField("留空则复用主接口地址", text: $config.ttsBaseURL)
+                            .textFieldStyle(.roundedBorder)
+                    }
+
+                    fieldRow("TTS Key") {
+                        SecureField("留空则复用主 API Key", text: $config.ttsAPIKey)
+                            .textFieldStyle(.roundedBorder)
                     }
                 }
                 .padding(.top, 8)
