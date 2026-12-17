@@ -1,0 +1,16 @@
+Sources/AutoSky/UI/FloatingHUDPanel.swift
+  h_49bb74449c4515 20,22,24
+Sources/AutoSky/UI/FloatingHUDView.swift
+  h_49bb74449c4515 9-11,13-16,252,259-269,272,274-277,281,289-295,304,308-447,777-781
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "0f3304acadde9892492fa88ac3a40d8d69305a11",
+  "prompts": {},
+  "humans": {
+    "h_49bb74449c4515": {
+      "author": "JulianRjz <290585408+JulianRjz@users.noreply.github.com>"
+    }
+  }
+}
