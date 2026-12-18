@@ -4,7 +4,9 @@ import CoreGraphics
 enum ActionType: String, Codable {
     case click
     case doubleClick = "double_click"
+    case tripleClick = "triple_click"
     case rightClick = "right_click"
+    case middleClick = "middle_click"
     case move
     case drag
     case type
@@ -17,6 +19,39 @@ enum ActionType: String, Codable {
     case wait
     case done
     case askUser = "ask_user"
+
+    init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+        switch raw {
+        case "left_click", "click": self = .click
+        case "double_click": self = .doubleClick
+        case "triple_click": self = .tripleClick
+        case "right_click": self = .rightClick
+        case "middle_click": self = .middleClick
+        case "mouse_move", "move": self = .move
+        case "left_click_drag", "drag": self = .drag
+        case "type", "type_text": self = .type
+        case "key", "hotkey": self = .hotkey
+        case "scroll": self = .scroll
+        case "open_app": self = .openApp
+        case "close_app": self = .closeApp
+        case "open_url": self = .openURL
+        case "annotate": self = .annotate
+        case "wait", "screenshot": self = .wait
+        case "done", "finish_task": self = .done
+        case "ask_user": self = .askUser
+        default:
+            if let direct = ActionType(rawValue: raw) {
+                self = direct
+            } else {
+                throw DecodingError.dataCorrupted(
+                    DecodingError.Context(codingPath: decoder.codingPath, debugDescription: "Unknown action: \(raw)")
+                )
+            }
+        }
+    }
 }
 
 /// Coordinates use a normalized 0...1000 space relative to the primary display
@@ -65,8 +100,12 @@ struct AgentDecision: Codable {
     let message: String?
 
     enum CodingKeys: String, CodingKey {
-        case thought, action, x, y, text, keys, duration, label, box, message
+        case thought, action, x, y, text, keys, key, duration, label, box, message
         case url, app, direction, dy, delta, amount
+        case coordinate, bbox
+        case startCoordinate = "start_coordinate"
+        case scrollDirection = "scroll_direction"
+        case scrollAmount = "scroll_amount"
         case elementId = "element_id"
         case shortId = "id"
         case endX = "end_x"
@@ -112,21 +151,60 @@ struct AgentDecision: Codable {
         self.action = try c.decode(ActionType.self, forKey: .action)
         self.elementId = (try? c.decode(Int.self, forKey: .elementId))
             ?? (try? c.decode(Int.self, forKey: .shortId))
-        self.x = try? c.decode(Double.self, forKey: .x)
-        self.y = try? c.decode(Double.self, forKey: .y)
-        self.endX = try? c.decode(Double.self, forKey: .endX)
-        self.endY = try? c.decode(Double.self, forKey: .endY)
+
+        var decodedX = try? c.decode(Double.self, forKey: .x)
+        var decodedY = try? c.decode(Double.self, forKey: .y)
+        var decodedEndX = try? c.decode(Double.self, forKey: .endX)
+        var decodedEndY = try? c.decode(Double.self, forKey: .endY)
+
+        if let startCoord = try? c.decode([Double].self, forKey: .startCoordinate), startCoord.count >= 2 {
+            decodedX = decodedX ?? startCoord[0]
+            decodedY = decodedY ?? startCoord[1]
+        }
+        if let coord = try? c.decode([Double].self, forKey: .coordinate) {
+            if coord.count == 2 {
+                if self.action == .drag && decodedX != nil && decodedY != nil {
+                    decodedEndX = decodedEndX ?? coord[0]
+                    decodedEndY = decodedEndY ?? coord[1]
+                } else {
+                    decodedX = decodedX ?? coord[0]
+                    decodedY = decodedY ?? coord[1]
+                }
+            } else if coord.count >= 4 {
+                decodedX = decodedX ?? ((coord[0] + coord[2]) / 2.0)
+                decodedY = decodedY ?? ((coord[1] + coord[3]) / 2.0)
+            }
+        }
+        if (decodedX == nil || decodedY == nil),
+           let bbox = try? c.decode([Double].self, forKey: .bbox), bbox.count >= 4 {
+            decodedX = decodedX ?? ((bbox[0] + bbox[2]) / 2.0)
+            decodedY = decodedY ?? ((bbox[1] + bbox[3]) / 2.0)
+        }
+
+        self.x = decodedX
+        self.y = decodedY
+        self.endX = decodedEndX
+        self.endY = decodedEndY
         self.text = (try? c.decode(String.self, forKey: .text))
             ?? (try? c.decode(String.self, forKey: .url))
             ?? (try? c.decode(String.self, forKey: .app))
-        self.keys = try? c.decode([String].self, forKey: .keys)
+        if let keyArr = try? c.decode([String].self, forKey: .keys), !keyArr.isEmpty {
+            self.keys = keyArr
+        } else if let singleKey = try? c.decode(String.self, forKey: .key), !singleKey.isEmpty {
+            let parts = singleKey.split(whereSeparator: { $0 == "+" || $0 == " " }).map { String($0) }
+            self.keys = parts.isEmpty ? [singleKey] : parts
+        } else {
+            self.keys = nil
+        }
         var rawDelta: Int? = try? c.decode(Int.self, forKey: .deltaY)
         if rawDelta == nil, let d = try? c.decode(Double.self, forKey: .deltaY) { rawDelta = Int(d.rounded()) }
         if rawDelta == nil { rawDelta = try? c.decode(Int.self, forKey: .dy) }
         if rawDelta == nil, let d = try? c.decode(Double.self, forKey: .dy) { rawDelta = Int(d.rounded()) }
         if rawDelta == nil { rawDelta = try? c.decode(Int.self, forKey: .delta) }
         if rawDelta == nil { rawDelta = try? c.decode(Int.self, forKey: .amount) }
-        let dirStr = (try? c.decode(String.self, forKey: .direction))?
+        if rawDelta == nil { rawDelta = try? c.decode(Int.self, forKey: .scrollAmount) }
+        let dirStr = ((try? c.decode(String.self, forKey: .direction))
+            ?? (try? c.decode(String.self, forKey: .scrollDirection)))?
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .lowercased()
         if let dir = dirStr {
@@ -165,34 +243,63 @@ struct AgentDecision: Codable {
         try c.encodeIfPresent(message, forKey: .message)
     }
 
-    func targetScreenPoint(screenSize: CGSize) -> CGPoint? {
-        // Set-of-Mark exact element_id resolution takes priority over estimated (x, y)
-        if let eid = elementId, let node = AccessibilityTreeService.shared.element(forId: eid) {
-            let px = Double(node.normX) / 1000.0 * screenSize.width
-            let py = Double(node.normY) / 1000.0 * screenSize.height
-            return CGPoint(x: px, y: py)
+    func targetScreenPoint(
+        screenSize: CGSize,
+        screenOrigin: CGPoint = .zero,
+        pixelImageSize: CGSize? = nil
+    ) -> CGPoint? {
+        // Set-of-Mark exact live AXUIElement bounds take priority (zero quantization or scroll drift)
+        if let eid = elementId {
+            if let live = AccessibilityTreeService.shared.liveScreenPoint(forId: eid) {
+                return CGPoint(x: live.x - screenOrigin.x, y: live.y - screenOrigin.y)
+            }
+            if let node = AccessibilityTreeService.shared.element(forId: eid) {
+                let px = Double(node.normX) / 1000.0 * screenSize.width
+                let py = Double(node.normY) / 1000.0 * screenSize.height
+                return CGPoint(x: px, y: py)
+            }
         }
         guard let x = x, let y = y else { return nil }
+        if let imgSize = pixelImageSize, imgSize.width > 1, imgSize.height > 1 {
+            let px = max(0, min(imgSize.width, x)) / imgSize.width * screenSize.width
+            let py = max(0, min(imgSize.height, y)) / imgSize.height * screenSize.height
+            return CGPoint(x: px, y: py)
+        }
         let px = max(0, min(1000, x)) / 1000.0 * screenSize.width
         let py = max(0, min(1000, y)) / 1000.0 * screenSize.height
         return CGPoint(x: px, y: py)
     }
 
-    func resolvedScreenRect(screenSize: CGSize) -> CGRect? {
-        if let eid = elementId, let node = AccessibilityTreeService.shared.element(forId: eid) {
-            let b = NormalizedBox(
-                x: Double(node.normRect.minX),
-                y: Double(node.normRect.minY),
-                width: Double(node.normRect.width),
-                height: Double(node.normRect.height)
-            )
-            return b.toScreenRect(screenSize: screenSize)
+    func resolvedScreenRect(screenSize: CGSize, screenOrigin: CGPoint = .zero) -> CGRect? {
+        if let eid = elementId {
+            if let liveRect = AccessibilityTreeService.shared.liveScreenRect(forId: eid) {
+                return CGRect(
+                    x: liveRect.minX - screenOrigin.x,
+                    y: liveRect.minY - screenOrigin.y,
+                    width: liveRect.width,
+                    height: liveRect.height
+                )
+            }
+            if let node = AccessibilityTreeService.shared.element(forId: eid) {
+                let b = NormalizedBox(
+                    x: Double(node.normRect.minX),
+                    y: Double(node.normRect.minY),
+                    width: Double(node.normRect.width),
+                    height: Double(node.normRect.height)
+                )
+                return b.toScreenRect(screenSize: screenSize)
+            }
         }
         return box?.toScreenRect(screenSize: screenSize)
     }
 
-    func endScreenPoint(screenSize: CGSize) -> CGPoint? {
+    func endScreenPoint(screenSize: CGSize, pixelImageSize: CGSize? = nil) -> CGPoint? {
         guard let endX = endX, let endY = endY else { return nil }
+        if let imgSize = pixelImageSize, imgSize.width > 1, imgSize.height > 1 {
+            let px = max(0, min(imgSize.width, endX)) / imgSize.width * screenSize.width
+            let py = max(0, min(imgSize.height, endY)) / imgSize.height * screenSize.height
+            return CGPoint(x: px, y: py)
+        }
         let px = max(0, min(1000, endX)) / 1000.0 * screenSize.width
         let py = max(0, min(1000, endY)) / 1000.0 * screenSize.height
         return CGPoint(x: px, y: py)
@@ -209,7 +316,9 @@ struct AgentDecision: Codable {
         switch action {
         case .click: return "点击目标"
         case .doubleClick: return "双击目标"
+        case .tripleClick: return "三击选中"
         case .rightClick: return "右键点击"
+        case .middleClick: return "中键点击"
         case .move: return "移动光标"
         case .drag: return "拖拽操作"
         case .type: return "输入「\(text ?? "")」"
@@ -229,7 +338,9 @@ struct AgentDecision: Codable {
         switch action {
         case .click: return "点击"
         case .doubleClick: return "双击"
+        case .tripleClick: return "三击"
         case .rightClick: return "右键"
+        case .middleClick: return "中键"
         case .move: return "移动"
         case .drag: return "拖拽"
         case .type: return "输入"

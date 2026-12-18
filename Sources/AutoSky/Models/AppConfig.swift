@@ -26,7 +26,7 @@ enum PlanningEffort: String, CaseIterable, Identifiable {
     var label: String {
         switch self {
         case .adaptive: return "快慢双模（推荐）"
-        case .none: return "极速（全程无思考）"
+        case .none: return "极速（不规划）"
         case .low: return "标准规划（低思考）"
         case .medium: return "深度规划（复杂任务）"
         }
@@ -50,6 +50,7 @@ enum HTTPAPIProtocol: String, CaseIterable, Identifiable {
 }
 
 enum TransportEngineMode: String, CaseIterable, Identifiable {
+    case dualVision = "dual_vision"
     case httpResponses = "http_responses"
     case chatgptPlan = "chatgpt_plan"
     case omniRealtime = "omni_realtime"
@@ -58,6 +59,7 @@ enum TransportEngineMode: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
+        case .dualVision: return "Pi · SSE 双模"
         case .httpResponses: return "API 模型"
         case .chatgptPlan: return "ChatGPT 订阅"
         case .omniRealtime: return "Realtime 语音"
@@ -66,6 +68,7 @@ enum TransportEngineMode: String, CaseIterable, Identifiable {
 
     var shortBadge: String {
         switch self {
+        case .dualVision: return "Pi · SSE"
         case .httpResponses: return "API"
         case .chatgptPlan: return "ChatGPT"
         case .omniRealtime: return "Realtime"
@@ -81,9 +84,6 @@ final class AppConfig: ObservableObject {
 
     @Published var apiKey: String {
         didSet { defaults.set(apiKey, forKey: "autosky.apiKey") }
-    }
-    @Published var maxSteps: Int {
-        didSet { defaults.set(maxSteps, forKey: "autosky.maxSteps") }
     }
     @Published var stepDelaySeconds: Double {
         didSet { defaults.set(stepDelaySeconds, forKey: "autosky.stepDelaySeconds") }
@@ -163,9 +163,6 @@ final class AppConfig: ObservableObject {
 
     private init() {
         self.apiKey = defaults.string(forKey: "autosky.apiKey") ?? ""
-
-        let savedSteps = defaults.integer(forKey: "autosky.maxSteps")
-        self.maxSteps = savedSteps > 0 ? savedSteps : 25
 
         let savedDelay = defaults.object(forKey: "autosky.stepDelaySeconds") as? Double
         self.stepDelaySeconds = savedDelay ?? 0.15

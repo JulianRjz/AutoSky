@@ -114,7 +114,27 @@ struct SettingsView: View {
 
             // Mode-specific fields in one clean card
             VStack(alignment: .leading, spacing: 10) {
-                if config.engineMode == .httpResponses {
+                if config.engineMode == .dualVision {
+                    fieldRow("接口地址") {
+                        TextField("网关 /v1", text: $config.httpBaseURL).textFieldStyle(.roundedBorder)
+                    }
+                    fieldRow("视觉模型") {
+                        TextField("gt-6.1-te-a", text: $config.httpModel).textFieldStyle(.roundedBorder)
+                    }
+                    apiKeyRow
+                    fieldRow("规划强度") {
+                        Picker("", selection: $config.planningEffort) {
+                            Text("不规划").tag(PlanningEffort.none)
+                            Text("快慢双模").tag(PlanningEffort.adaptive)
+                            Text("标准").tag(PlanningEffort.low)
+                            Text("深度").tag(PlanningEffort.medium)
+                        }
+                        .labelsHidden()
+                        .pickerStyle(.segmented)
+                    }
+                    Text("Pi 管理持续会话，桌面操作统一由 Responses SSE（Set-of-Mark + 红十字准星 + DSH CUA）执行。")
+                        .font(.caption).foregroundColor(.secondary)
+                } else if config.engineMode == .httpResponses {
                     fieldRow("接口地址") {
                         TextField("https://api.openai.com/v1", text: $config.httpBaseURL)
                             .textFieldStyle(.roundedBorder)
@@ -136,8 +156,8 @@ struct SettingsView: View {
                     }
                     fieldRow("规划强度") {
                         Picker("", selection: $config.planningEffort) {
+                            Text("不规划").tag(PlanningEffort.none)
                             Text("快慢双模").tag(PlanningEffort.adaptive)
-                            Text("极速").tag(PlanningEffort.none)
                             Text("标准").tag(PlanningEffort.low)
                             Text("深度").tag(PlanningEffort.medium)
                         }
@@ -184,7 +204,23 @@ struct SettingsView: View {
                         TextField("qwen-omni-turbo-realtime", text: $config.realtimeModel)
                             .textFieldStyle(.roundedBorder)
                     }
+                    fieldRow("视觉网关") {
+                        TextField("留空自动从 WS 地址推导 /v1", text: $config.httpBaseURL)
+                            .textFieldStyle(.roundedBorder)
+                    }
                     apiKeyRow
+                    fieldRow("规划强度") {
+                        Picker("", selection: $config.planningEffort) {
+                            Text("不规划").tag(PlanningEffort.none)
+                            Text("快慢双模").tag(PlanningEffort.adaptive)
+                            Text("标准").tag(PlanningEffort.low)
+                            Text("深度").tag(PlanningEffort.medium)
+                        }
+                        .labelsHidden()
+                        .pickerStyle(.segmented)
+                    }
+                    Text("Realtime 仅负责实时语音文字互转与拟人语音播报，思考、对话与桌面操作统一由 Pi + Responses SSE 执行。")
+                        .font(.caption).foregroundColor(.secondary)
                 }
             }
             .padding(12)
@@ -311,18 +347,20 @@ struct SettingsView: View {
 
             DisclosureGroup("高级参数", isExpanded: $vm.showAdvanced) {
                 VStack(alignment: .leading, spacing: 10) {
-                    Toggle("缩短动作预览动画", isOn: $config.fastMode)
-
-                    HStack {
-                        Text("最大步数：\(config.maxSteps)")
-                        Spacer()
-                        Stepper("", value: $config.maxSteps, in: 5...100, step: 5).labelsHidden()
+                    Toggle(config.engineMode == .dualVision ? "快速模式（持续观察并验证后续动作）" : "缩短动作预览动画", isOn: $config.fastMode)
+                    if config.engineMode == .dualVision && config.fastMode {
+                        Text("模型规划可见控件的连续操作，本地逐步验证并执行；界面变化时重新规划。")
+                            .font(.caption).foregroundColor(.secondary)
                     }
 
-                    HStack {
-                        Text(String(format: "采集帧率：%.1f FPS", config.streamFPS))
-                        Spacer()
-                        Slider(value: $config.streamFPS, in: 0.5...4.0, step: 0.5).frame(width: 170)
+                    if config.engineMode == .dualVision {
+                        Text("本地追踪采集上限 30 FPS")
+                    } else {
+                        HStack {
+                            Text(String(format: "采集帧率：%.1f FPS", config.streamFPS))
+                            Spacer()
+                            Slider(value: $config.streamFPS, in: 0.5...4.0, step: 0.5).frame(width: 170)
+                        }
                     }
 
                     HStack {
@@ -524,6 +562,23 @@ struct SettingsView: View {
                     let reply = try await CodexPlanStreamClient.shared.testConnection(model: model, effort: effort)
                     state.testSucceeded = true
                     state.testResult = reply
+                } catch {
+                    state.testSucceeded = false
+                    state.testResult = error.localizedDescription
+                }
+            }
+            return
+        }
+
+        if config.engineMode == .dualVision {
+            Task { @MainActor in
+                defer { state.isTesting = false }
+                do {
+                    let client = try DeepSeekVision(base: config.httpBaseURL, key: config.apiKey)
+                    defer { client.close() }
+                    try await client.test()
+                    state.testSucceeded = true
+                    state.testResult = "已连通 · DeepSeek 视觉测试通过"
                 } catch {
                     state.testSucceeded = false
                     state.testResult = error.localizedDescription

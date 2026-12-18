@@ -34,11 +34,11 @@ final class ScreenCaptureService {
     static let shared = ScreenCaptureService()
     private init() {}
 
-    func captureMainDisplay(maxDimension: Int = 1440, jpegQuality: Double = 0.65) async throws -> CapturedScreen {
+    func captureMainDisplay(maxDimension: Int = 1440, jpegQuality: Double = 0.65, displayID: CGDirectDisplayID? = nil) async throws -> CapturedScreen {
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
 
-        let mainDisplayID = CGMainDisplayID()
-        guard let display = content.displays.first(where: { $0.displayID == mainDisplayID }) ?? content.displays.first else {
+        let targetDisplayID = displayID ?? CGMainDisplayID()
+        guard let display = content.displays.first(where: { $0.displayID == targetDisplayID }) ?? content.displays.first else {
             throw ScreenCaptureError.noDisplayFound
         }
 
@@ -75,8 +75,13 @@ final class ScreenCaptureService {
             throw ScreenCaptureError.captureFailed(error.localizedDescription)
         }
 
-        let tagged = AccessibilityTreeService.shared.latestTaggedElements()
-        let annotatedImage = LiveScreenStreamService.drawCoordinateGrid(on: cgImage, taggedElements: tagged) ?? cgImage
+        let annotatedImage: CGImage
+        if LiveScreenStreamService.shouldDrawOverlaysOnFrames() {
+            let tagged = AccessibilityTreeService.shared.latestTaggedElements()
+            annotatedImage = LiveScreenStreamService.drawCoordinateGrid(on: cgImage, taggedElements: tagged) ?? cgImage
+        } else {
+            annotatedImage = LiveScreenStreamService.drawCrosshairOnly(on: cgImage) ?? cgImage
+        }
 
         guard let jpegData = encodeJPEG(image: annotatedImage, quality: jpegQuality) else {
             throw ScreenCaptureError.encodingFailed

@@ -34,12 +34,53 @@ swift build -c release
 echo "📦 Packaging ${APP_BUNDLE}..."
 mkdir -p "$APP_BUNDLE/Contents/MacOS"
 mkdir -p "$APP_BUNDLE/Contents/Resources"
+# Bundle the pinned Pi runtime independently of the global pi installation.
+PI_DIR="$ROOT_DIR/harness/pi"
+if ! (cd "$PI_DIR" && node -e 'const p=require("./package.json"); const d=require("./node_modules/@earendil-works/pi-agent-core/package.json"); if(d.version!==p.dependencies["@earendil-works/pi-agent-core"]) process.exit(1)' >/dev/null 2>&1); then
+    (cd "$PI_DIR" && npm ci --ignore-scripts --no-audit --no-fund)
+fi
+PI_DEST="$APP_BUNDLE/Contents/Resources/pi-harness"
+mkdir -p "$PI_DEST"
+cp "$PI_DIR/worker.mjs" "$PI_DIR/package.json" "$PI_DIR/package-lock.json" "$PI_DEST/"
+cp -R "$PI_DIR/node_modules" "$PI_DEST/node_modules"
 # A fixed speech marker for gateways that force server VAD in text sessions.
 say -o "$STAGE/marker.aiff" "Look at the picture."
 afconvert -f WAVE -d LEI16@16000 -c 1 "$STAGE/marker.aiff" "$APP_BUNDLE/Contents/Resources/marker.wav"
 
 cp "$BUILD_DIR/$APP_NAME" "$APP_BUNDLE/Contents/MacOS/$APP_NAME"
 chmod +x "$APP_BUNDLE/Contents/MacOS/$APP_NAME"
+
+DSH_NATIVE_BIN="$ROOT_DIR/harness/dsh-cua/packages/computer-use/cua-macos/native/.build/release/dsh-cua-native"
+if [[ -x "$DSH_NATIVE_BIN" ]]; then
+    DSH_HELPER_APP="$APP_BUNDLE/Contents/Helpers/DSH Computer Use.app"
+    mkdir -p "$DSH_HELPER_APP/Contents/MacOS"
+    cp "$DSH_NATIVE_BIN" "$DSH_HELPER_APP/Contents/MacOS/dsh-cua-native"
+    chmod +x "$DSH_HELPER_APP/Contents/MacOS/dsh-cua-native"
+    cat > "$DSH_HELPER_APP/Contents/Info.plist" << 'DSHEOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleExecutable</key>
+    <string>dsh-cua-native</string>
+    <key>CFBundleIdentifier</key>
+    <string>com.autosky.dsh-cua</string>
+    <key>CFBundleName</key>
+    <string>DSH Computer Use</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>0.3.0</string>
+    <key>CFBundleVersion</key>
+    <string>1</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>14.0</string>
+    <key>LSUIElement</key>
+    <true/>
+</dict>
+</plist>
+DSHEOF
+fi
 
 cat > "$APP_BUNDLE/Contents/Info.plist" << 'EOF'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -83,6 +124,9 @@ cat > "$APP_BUNDLE/Contents/Info.plist" << 'EOF'
 </plist>
 EOF
 
+if [[ -d "$APP_BUNDLE/Contents/Helpers/DSH Computer Use.app" ]]; then
+    codesign --force --identifier com.autosky.dsh-cua --sign "$SIGN_IDENTITY" "$APP_BUNDLE/Contents/Helpers/DSH Computer Use.app"
+fi
 codesign --force --identifier com.autosky.macos --sign "$SIGN_IDENTITY" "$APP_BUNDLE"
 REQ="identifier \"com.autosky.macos\" and certificate leaf = H\"$SIGN_IDENTITY\""
 codesign --verify --strict --deep -R="$REQ" "$APP_BUNDLE"

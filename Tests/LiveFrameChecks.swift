@@ -8,7 +8,7 @@ struct LiveFrameChecks {
         precondition(RealtimePlan.parse("not json") == nil)
         let deadline = PlanningDeadline()
         var ticks: [Int] = []
-        deadline.start(tick: 1_000_000) { ticks.append($0) }
+        deadline.start(maxSeconds: 10, tick: 1_000_000) { ticks.append($0) }
         try await Task.sleep(nanoseconds: 100_000_000)
         precondition(ticks == Array(1...10))
         deadline.start(tick: 1_000_000) { _ in fatalError("cancelled deadline") }

@@ -31,6 +31,7 @@ final class LiveScreenStreamService: NSObject, ObservableObject {
     private let stateLock = NSLock()
 
     private var stream: SCStream?
+    private var activeStreamSignature: (fps: Double, maxDimension: Int, jpegQuality: Double, displayID: CGDirectDisplayID)?
     private var currentScreenSize: CGSize = CGSize(width: 1440, height: 900)
     private var targetJPEGQuality: Double = 0.6
     private var frameBuffer: [StreamVideoFrame] = []
@@ -54,14 +55,26 @@ final class LiveScreenStreamService: NSObject, ObservableObject {
     func startStreaming(
         fps: Double = 2.0,
         maxDimension: Int = 1280,
-        jpegQuality: Double = 0.6
+        jpegQuality: Double = 0.6,
+        displayID: CGDirectDisplayID? = nil
     ) async throws {
+        let clampedFPS = max(0.5, min(5.0, fps))
+        let requestedDisplayID = displayID ?? CGMainDisplayID()
+        let alreadyWarm = stateLock.withLock { () -> Bool in
+            guard self.stream != nil, let sig = self.activeStreamSignature else { return false }
+            return sig.fps == clampedFPS
+                && sig.maxDimension == maxDimension
+                && abs(sig.jpegQuality - jpegQuality) < 0.001
+                && sig.displayID == requestedDisplayID
+        }
+        if alreadyWarm { return }
+
         await stopStreaming()
 
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
         try Task.checkCancellation()
-        let mainDisplayID = CGMainDisplayID()
-        guard let display = content.displays.first(where: { $0.displayID == mainDisplayID }) ?? content.displays.first else {
+        let targetDisplayID = requestedDisplayID
+        guard let display = content.displays.first(where: { $0.displayID == targetDisplayID }) ?? content.displays.first else {
             throw ScreenCaptureError.noDisplayFound
         }
 
@@ -79,7 +92,6 @@ final class LiveScreenStreamService: NSObject, ObservableObject {
         let targetWidth = max(2, Int((screenSize.width * scale).rounded()) & ~1)
         let targetHeight = max(2, Int((screenSize.height * scale).rounded()) & ~1)
 
-        let clampedFPS = max(0.5, min(5.0, fps))
         let config = SCStreamConfiguration()
         config.width = targetWidth
         config.height = targetHeight
@@ -101,13 +113,19 @@ final class LiveScreenStreamService: NSObject, ObservableObject {
         let newStream = SCStream(filter: filter, configuration: config, delegate: self)
         try newStream.addStreamOutput(self, type: .screen, sampleHandlerQueue: sampleQueue)
         try Task.checkCancellation()
-        stateLock.withLock { self.stream = newStream }
+        stateLock.withLock {
+            self.stream = newStream
+            self.activeStreamSignature = (clampedFPS, maxDimension, jpegQuality, display.displayID)
+        }
         do {
             try await newStream.startCapture()
             try Task.checkCancellation()
         } catch {
             stateLock.withLock {
-                if self.stream === newStream { self.stream = nil }
+                if self.stream === newStream {
+                    self.stream = nil
+                    self.activeStreamSignature = nil
+                }
             }
             try? await newStream.stopCapture()
             throw error
@@ -125,6 +143,7 @@ final class LiveScreenStreamService: NSObject, ObservableObject {
         let activeStream: SCStream? = stateLock.withLock {
             let s = self.stream
             self.stream = nil
+            self.activeStreamSignature = nil
             self.frameBuffer.removeAll()
             self.lastLumaSignature = nil
             return s
@@ -225,8 +244,13 @@ final class LiveScreenStreamService: NSObject, ObservableObject {
         }
 
         // Use the current authoritative Set-of-Mark element table (never overwrite IDs mid-turn from background queue!)
-        let tagged = AccessibilityTreeService.shared.latestTaggedElements()
-        let cgImage = Self.drawCoordinateGrid(on: rawCGImage, taggedElements: tagged) ?? rawCGImage
+        let cgImage: CGImage
+        if Self.shouldDrawOverlaysOnFrames() {
+            let tagged = AccessibilityTreeService.shared.latestTaggedElements()
+            cgImage = Self.drawCoordinateGrid(on: rawCGImage, taggedElements: tagged) ?? rawCGImage
+        } else {
+            cgImage = Self.drawCrosshairOnly(on: rawCGImage) ?? rawCGImage
+        }
 
         let mutableData = NSMutableData()
         guard let destination = CGImageDestinationCreateWithData(
@@ -250,6 +274,19 @@ final class LiveScreenStreamService: NSObject, ObservableObject {
 
     private static let pointerLock = NSLock()
     private static var lastPointerNormPoint: CGPoint? = nil
+    private static var drawOverlaysOnFrames: Bool = true
+
+    static func setDrawOverlaysOnFrames(_ enabled: Bool) {
+        pointerLock.lock()
+        drawOverlaysOnFrames = enabled
+        pointerLock.unlock()
+    }
+
+    static func shouldDrawOverlaysOnFrames() -> Bool {
+        pointerLock.lock()
+        defer { pointerLock.unlock() }
+        return drawOverlaysOnFrames
+    }
 
     static func setLastPointerNormPoint(_ point: CGPoint?) {
         pointerLock.lock()
@@ -363,8 +400,8 @@ final class LiveScreenStreamService: NSObject, ObservableObject {
                 .font: NSFont.monospacedSystemFont(ofSize: tagFontSize, weight: .bold),
                 .foregroundColor: NSColor.white
             ]
-            let tagBg = NSColor(calibratedRed: 0.92, green: 0.14, blue: 0.22, alpha: 0.88)
-            let boxStroke = NSColor(calibratedRed: 0.95, green: 0.22, blue: 0.28, alpha: 0.45)
+            let tagBg = NSColor(calibratedRed: 0.92, green: 0.14, blue: 0.22, alpha: 0.78)
+            let boxStroke = NSColor(calibratedRed: 0.95, green: 0.22, blue: 0.28, alpha: 0.35)
 
             for node in taggedElements {
                 let rx = (node.normRect.minX / 1000.0) * widthF
@@ -427,6 +464,61 @@ final class LiveScreenStreamService: NSObject, ObservableObject {
         }
 
         NSGraphicsContext.restoreGraphicsState()
+        return ctx.makeImage()
+    }
+
+    /// Clean screenshot with ONLY the red crosshair at the last click point (for native pixel-grounding models like DSH DeepSeek CUA).
+    static func drawCrosshairOnly(
+        on source: CGImage,
+        lastPointerNorm: CGPoint? = LiveScreenStreamService.getLastPointerNormPoint()
+    ) -> CGImage? {
+        guard let normPt = lastPointerNorm else { return nil }
+        let w = source.width
+        let h = source.height
+        guard w >= 200, h >= 200 else { return nil }
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        guard let ctx = CGContext(
+            data: nil,
+            width: w,
+            height: h,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: colorSpace,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return nil }
+
+        let widthF = CGFloat(w)
+        let heightF = CGFloat(h)
+        ctx.draw(source, in: CGRect(x: 0, y: 0, width: widthF, height: heightF))
+
+        let px = max(0, min(widthF, (normPt.x / 1000.0) * widthF))
+        let py = max(0, min(heightF, (1.0 - normPt.y / 1000.0) * heightF))
+        let radius: CGFloat = max(9.0, min(14.0, widthF / 110.0))
+        let arm: CGFloat = radius + 7.0
+
+        ctx.saveGState()
+        ctx.setStrokeColor(CGColor(red: 1, green: 1, blue: 1, alpha: 0.9))
+        ctx.setLineWidth(4.0)
+        ctx.strokeEllipse(in: CGRect(x: px - radius, y: py - radius, width: radius * 2, height: radius * 2))
+        ctx.move(to: CGPoint(x: px - arm, y: py))
+        ctx.addLine(to: CGPoint(x: px + arm, y: py))
+        ctx.move(to: CGPoint(x: px, y: py - arm))
+        ctx.addLine(to: CGPoint(x: px, y: py + arm))
+        ctx.strokePath()
+
+        ctx.setStrokeColor(CGColor(red: 1.0, green: 0.12, blue: 0.18, alpha: 0.96))
+        ctx.setLineWidth(2.0)
+        ctx.strokeEllipse(in: CGRect(x: px - radius, y: py - radius, width: radius * 2, height: radius * 2))
+        ctx.move(to: CGPoint(x: px - arm, y: py))
+        ctx.addLine(to: CGPoint(x: px + arm, y: py))
+        ctx.move(to: CGPoint(x: px, y: py - arm))
+        ctx.addLine(to: CGPoint(x: px, y: py + arm))
+        ctx.strokePath()
+
+        ctx.setFillColor(CGColor(red: 1.0, green: 0.12, blue: 0.18, alpha: 1.0))
+        ctx.fillEllipse(in: CGRect(x: px - 2.5, y: py - 2.5, width: 5, height: 5))
+        ctx.restoreGState()
+
         return ctx.makeImage()
     }
 }

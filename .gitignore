@@ -19,3 +19,6 @@ freefall/
 *.swo
 .vscode/
 .idea/
+
+# Pi Harness dependencies
+harness/pi/node_modules/

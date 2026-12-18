@@ -761,6 +761,7 @@ struct FloatingHUDView: View {
 
     private var activeModelLabel: String {
         switch config.engineMode {
+        case .dualVision: return "Pi · SSE 双模"
         case .httpResponses:
             let m = config.httpModel.trimmingCharacters(in: .whitespacesAndNewlines)
             return m.isEmpty ? "API 模型" : m
@@ -818,7 +819,7 @@ struct FloatingHUDView: View {
     }
 
     private func handleVoiceTap() {
-        if config.engineMode == .httpResponses || config.engineMode == .chatgptPlan {
+        if config.engineMode != .omniRealtime {
             SpeechService.shared.toggleContinuousConversation { finalText in
                 vm.inputText = ""
                 engine.submitInstruction(finalText)

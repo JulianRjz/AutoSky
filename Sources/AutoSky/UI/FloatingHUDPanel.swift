@@ -13,7 +13,6 @@ final class FloatingHUDPanelController {
     func showHUD(onOpenSettings: @escaping () -> Void) {
         if let existing = panel {
             existing.makeKeyAndOrderFront(nil)
-            NSApp.activate(ignoringOtherApps: true)
             return
         }
 
@@ -60,6 +59,7 @@ final class FloatingHUDPanelController {
                 nextY = max(visible.minY + pad, min(visible.maxY - newSize.height - pad, nextY))
 
                 let nextFrame = NSRect(x: nextX, y: nextY, width: newSize.width, height: newSize.height)
+                guard nextFrame != oldFrame else { return }
                 p.setFrame(nextFrame, display: true, animate: true)
             }
         )
@@ -71,7 +71,6 @@ final class FloatingHUDPanelController {
         newPanel.contentView = hostingView
         newPanel.invalidateShadow()
         newPanel.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
 
         self.panel = newPanel
     }
@@ -81,11 +80,9 @@ final class FloatingHUDPanelController {
             if !existing.isVisible {
                 existing.makeKeyAndOrderFront(nil)
                 hudVM.isExpanded = true
-                NSApp.activate(ignoringOtherApps: true)
             } else if !hudVM.isExpanded {
                 hudVM.isExpanded = true
                 existing.makeKeyAndOrderFront(nil)
-                NSApp.activate(ignoringOtherApps: true)
             } else {
                 hudVM.showLogs = false
                 hudVM.isExpanded = false

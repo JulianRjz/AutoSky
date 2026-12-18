@@ -1,6 +1,7 @@
 import Foundation
 import AppKit
 import CoreGraphics
+import QuartzCore
 import Carbon.HIToolbox
 
 final class InputController {
@@ -18,6 +19,56 @@ final class InputController {
         sink(event)
     }
 
+    /// Returns true if the Quartz screen coordinate (top-left origin) lands inside any
+    /// visible interactive AutoSky window.
+    func isPointInsideOwnWindow(_ cgPoint: CGPoint) -> Bool {
+        let check: () -> Bool = {
+            guard let app = NSApp else { return false }
+            let primaryHeight = NSScreen.screens.first?.frame.height ?? CGDisplayBounds(CGMainDisplayID()).height
+            let nsPoint = NSPoint(x: cgPoint.x, y: primaryHeight - cgPoint.y)
+            return app.windows.contains { win in
+                win.isVisible && !win.ignoresMouseEvents && win.frame.insetBy(dx: -2, dy: -2).contains(nsPoint)
+            }
+        }
+        return Thread.isMainThread ? check() : DispatchQueue.main.sync(execute: check)
+    }
+
+    /// Temporarily makes all visible AutoSky windows natively click-through (`ignoresMouseEvents = true`)
+    /// so automated mouse events pass straight through the floating ball/HUD to the window behind it.
+    @MainActor
+    static func withClickThroughOwnWindows<T>(
+        overlappingPoints: [CGPoint] = [],
+        _ body: () async throws -> T
+    ) async rethrows -> T {
+        guard let app = NSApp else {
+            return try await body()
+        }
+        let primaryHeight = NSScreen.screens.first?.frame.height ?? CGDisplayBounds(CGMainDisplayID()).height
+        let nsPoints = overlappingPoints.map { NSPoint(x: $0.x, y: primaryHeight - $0.y) }
+
+        var snapshot: [(NSWindow, Bool)] = []
+        var overlapsOwnWindow = false
+        for win in app.windows where win.isVisible && !win.ignoresMouseEvents {
+            snapshot.append((win, win.ignoresMouseEvents))
+            if nsPoints.isEmpty || nsPoints.contains(where: { win.frame.insetBy(dx: -4, dy: -4).contains($0) }) {
+                overlapsOwnWindow = true
+            }
+            win.ignoresMouseEvents = true
+        }
+        if !snapshot.isEmpty {
+            CATransaction.flush()
+            if overlapsOwnWindow {
+                try? await Task.sleep(nanoseconds: 15_000_000)
+            }
+        }
+        defer {
+            for (win, wasIgnoring) in snapshot {
+                win.ignoresMouseEvents = wasIgnoring
+            }
+        }
+        return try await body()
+    }
+
     func move(to point: CGPoint) {
         guard !Task.isCancelled else { return }
         if let event = CGEvent(
@@ -33,7 +84,7 @@ final class InputController {
     func click(at point: CGPoint) async {
         guard !Task.isCancelled else { return }
         move(to: point)
-        try? await Task.sleep(nanoseconds: 35_000_000)
+        try? await Task.sleep(nanoseconds: 40_000_000)
 
         guard !Task.isCancelled else { return }
         let down = CGEvent(
@@ -42,14 +93,16 @@ final class InputController {
             mouseCursorPosition: point,
             mouseButton: .left
         )
+        down?.setIntegerValueField(.mouseEventClickState, value: 1)
         let up = CGEvent(
             mouseEventSource: nil,
             mouseType: .leftMouseUp,
             mouseCursorPosition: point,
             mouseButton: .left
         )
+        up?.setIntegerValueField(.mouseEventClickState, value: 1)
         post(down)
-        try? await Task.sleep(nanoseconds: 30_000_000)
+        try? await Task.sleep(nanoseconds: 35_000_000)
         post(up)
     }
 
@@ -84,6 +137,60 @@ final class InputController {
         }
     }
 
+    func tripleClick(at point: CGPoint) async {
+        guard !Task.isCancelled else { return }
+        move(to: point)
+        try? await Task.sleep(nanoseconds: 35_000_000)
+
+        guard !Task.isCancelled else { return }
+        for clickState in 1...3 {
+            guard !Task.isCancelled else { return }
+            let down = CGEvent(
+                mouseEventSource: nil,
+                mouseType: .leftMouseDown,
+                mouseCursorPosition: point,
+                mouseButton: .left
+            )
+            down?.setIntegerValueField(.mouseEventClickState, value: Int64(clickState))
+
+            let up = CGEvent(
+                mouseEventSource: nil,
+                mouseType: .leftMouseUp,
+                mouseCursorPosition: point,
+                mouseButton: .left
+            )
+            up?.setIntegerValueField(.mouseEventClickState, value: Int64(clickState))
+
+            post(down)
+            try? await Task.sleep(nanoseconds: 22_000_000)
+            post(up)
+            try? await Task.sleep(nanoseconds: 35_000_000)
+        }
+    }
+
+    func middleClick(at point: CGPoint) async {
+        guard !Task.isCancelled else { return }
+        move(to: point)
+        try? await Task.sleep(nanoseconds: 35_000_000)
+
+        guard !Task.isCancelled else { return }
+        let down = CGEvent(
+            mouseEventSource: nil,
+            mouseType: .otherMouseDown,
+            mouseCursorPosition: point,
+            mouseButton: .center
+        )
+        let up = CGEvent(
+            mouseEventSource: nil,
+            mouseType: .otherMouseUp,
+            mouseCursorPosition: point,
+            mouseButton: .center
+        )
+        post(down)
+        try? await Task.sleep(nanoseconds: 30_000_000)
+        post(up)
+    }
+
     func rightClick(at point: CGPoint) async {
         guard !Task.isCancelled else { return }
         move(to: point)
@@ -96,12 +203,14 @@ final class InputController {
             mouseCursorPosition: point,
             mouseButton: .right
         )
+        down?.setIntegerValueField(.mouseEventClickState, value: 1)
         let up = CGEvent(
             mouseEventSource: nil,
             mouseType: .rightMouseUp,
             mouseCursorPosition: point,
             mouseButton: .right
         )
+        up?.setIntegerValueField(.mouseEventClickState, value: 1)
         post(down)
         try? await Task.sleep(nanoseconds: 30_000_000)
         post(up)
@@ -236,15 +345,22 @@ final class InputController {
         }
     }
 
+    static func supports(_ keys: [String]) -> Bool {
+        let names = keys.map(KeyName.canonical)
+        let modifiers = ["cmd","command","meta","super","shift","alt","option","opt","ctrl","control","fn"]
+        return names.allSatisfy { modifiers.contains($0) || keyCodeMap[$0] != nil }
+            && names.contains { keyCodeMap[$0] != nil }
+    }
+
     func pressHotkey(_ rawKeys: [String]) async {
         guard !Task.isCancelled else { return }
-        guard !rawKeys.isEmpty else { return }
+        guard Self.supports(rawKeys) else { return }
 
         var flags: CGEventFlags = []
         var keyCodes: [CGKeyCode] = []
 
         for raw in rawKeys {
-            let key = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            let key = KeyName.canonical(raw)
             switch key {
             case "cmd", "command", "meta", "super":
                 flags.insert(.maskCommand)

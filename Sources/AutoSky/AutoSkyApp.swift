@@ -23,6 +23,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
 
+        // Local diagnostic: never upload, persist pixels, or dispatch input.
+        if CommandLine.arguments.contains("--check-tracking") {
+            Task {
+                let capture = TrackingCapture()
+                do {
+                    try await capture.start(maxDimension: 1024)
+                    try await Task.sleep(nanoseconds: 200_000_000)
+                    let first = try await capture.fresh(after: 0)
+                    let next = try await capture.fresh(after: first.time)
+                    let jpeg = try next.jpeg()
+                    print("2048 visible:", TilePolicy.read(next)?.cells ?? [])
+                    print("Tracking capture", first.width, first.height, "fresh", next.time > first.time,
+                          "jpeg", !jpeg.isEmpty, "mode", AppConfig.shared.engineMode.rawValue)
+                } catch {
+                    print("Tracking capture failed", error.localizedDescription)
+                }
+                await capture.stop()
+                NSApp.terminate(nil)
+            }
+            return
+        }
         setupMenuBar()
         OverlayWindowController.shared.ensureWindow()
 
@@ -82,6 +103,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         GlobalHotkeyManager.shared.stop()
         SkydiveAgentEngine.shared.emergencyStop(reason: "应用退出")
         CodexPlanStreamClient.shared.shutdown()
+        DSHCuaNativeClient.shared.shutdown()
+        PiHarnessClient.shared.shutdown()
     }
 
     private func setupMenuBar() {
