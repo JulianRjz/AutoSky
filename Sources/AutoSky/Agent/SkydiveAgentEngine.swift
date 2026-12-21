@@ -13,6 +13,7 @@ final class SkydiveAgentEngine: ObservableObject {
     @Published var planChecklist: [String] = []
     @Published var isLiveVoiceStreaming: Bool = false
     @Published var isUserSpeaking: Bool = false
+    @Published var liveAudioLevel: CGFloat = 0
 
     private let liveActions = LiveActionQueue()
     private var stopCaptureTask: Task<Void, Never>?
@@ -152,38 +153,9 @@ final class SkydiveAgentEngine: ObservableObject {
         guard !text.isEmpty else { return }
         if ["停止","取消","停下","stop"].contains(text.lowercased()) { emergencyStop(); return }
         if text == "暂停" { pauseExecution(reason: "已暂停"); return }
-        if AppConfig.shared.engineMode == .dualVision {
-            submitPiInstruction(text)
-            return
-        }
-        if AppConfig.shared.engineMode == .omniRealtime {
-            submitPiInstruction(text)
-            return
-        }
-        let hasPriorTask: Bool
-        if case .waitingUser = status { hasPriorTask = true } else { hasPriorTask = status.isActive || status == .paused }
-        let followup = hasPriorTask
-        if status.isActive {
-            runTask?.cancel()
-            teardownLiveTransport()
-        }
-        if followup && !currentGoal.isEmpty {
-            pendingInterjection = text
-        } else {
-            pendingInterjection = nil
-            currentGoal = text
-        }
-        isPausedFlag = false
-        lastAssistantMessage = ""
-        let title: String
-        switch AppConfig.shared.engineMode {
-        case .dualVision: title = "DeepSeek 四路指令"
-        case .httpResponses: title = "Responses 指令"
-        case .chatgptPlan: title = "ChatGPT 订阅指令"
-        case .omniRealtime: title = "Realtime 指令"
-        }
-        appendLog(kind: .user, title: title, detail: text)
-        startSession(resetHistory: !followup)
+        // Typed instructions always go through Pi + SSE (fast, stateful, no Realtime VAD delay).
+        // Realtime is only used when the user clicks the voice/chat button.
+        submitPiInstruction(text)
     }
 
     func toggleLiveVoiceSession() {
@@ -226,7 +198,7 @@ final class SkydiveAgentEngine: ObservableObject {
     func handlePhysicalMouseOverride() {
         guard AppConfig.shared.mouseOverrideEnabled, status.isActive else { return }
         // Natural Pi / Realtime dialogue doesn't own the mouse. Only an active desktop tool does.
-        if (AppConfig.shared.engineMode == .dualVision || AppConfig.shared.engineMode == .omniRealtime) && !desktopToolActive { return }
+        if !desktopToolActive { return }
         pauseExecution(reason: "检测到物理鼠标移动，已自动交出控制权")
     }
 
@@ -308,31 +280,10 @@ final class SkydiveAgentEngine: ObservableObject {
         status = .capturing
         previousAction = ""
         repeats = 0
-        switch AppConfig.shared.engineMode {
-        case .dualVision:
-            routeLabel = "Pi · DeepSeek ×4"
-            beginWait("Pi 理解指令")
-            scheduleRun { [weak self] in
-                await self?.runPiHarness("继续之前的任务，先根据最新画面确认实际进度。")
-            }
-        case .httpResponses:
-            routeLabel = "Responses SSE"
-            beginWait("启动 Responses SSE")
-            scheduleRun { [weak self] in
-                await self?.runHTTPResponsesLoop()
-            }
-        case .chatgptPlan:
-            routeLabel = "ChatGPT Plan"
-            beginWait("启动 ChatGPT 订阅 (Codex)")
-            scheduleRun { [weak self] in
-                await self?.runHTTPResponsesLoop()
-            }
-        case .omniRealtime:
-            routeLabel = "Realtime"
-            beginWait("连接 Realtime")
-            scheduleRun { [weak self] in
-                await self?.startOmniRealtimeSession()
-            }
+        routeLabel = "Pi · SSE"
+        beginWait("Pi 理解指令")
+        scheduleRun { [weak self] in
+            await self?.runPiHarness("继续之前的任务，先根据最新画面确认实际进度。")
         }
     }
 
@@ -520,7 +471,7 @@ final class SkydiveAgentEngine: ObservableObject {
             }
             historySummaries.append(decision.shortSummary)
             await previewAndExecute(decision, screenSize: lastKnownScreenSize, screenOrigin: activeDisplayOrigin)
-            let settleMs: UInt64 = (decision.action == .openApp || decision.action == .openURL) ? 450 : 120
+            let settleMs: UInt64 = (decision.action == .openApp || decision.action == .openURL) ? 450 : 150
             try? await Task.sleep(nanoseconds: settleMs * 1_000_000)
         }
     }
@@ -570,7 +521,8 @@ final class SkydiveAgentEngine: ObservableObject {
         }
 
         let isPixelModel = !isChatGPTPlan && ResponsesStreamClient.usesPixelCoordinates(for: model)
-        LiveScreenStreamService.setDrawOverlaysOnFrames(!isPixelModel)
+        // Always draw Set-of-Mark IDs aligned with the AX tree so the model prefers exact IDs over pixel guessing.
+        LiveScreenStreamService.setDrawOverlaysOnFrames(true)
 
         let captureMaxDim = max(1280, config.imageMaxDimension)
         let captureQuality = max(0.68, config.jpegQuality)
@@ -621,45 +573,95 @@ final class SkydiveAgentEngine: ObservableObject {
         var needsSlowVerification = (config.planningEffort != .none)
 
         while !Task.isCancelled && !isPausedFlag {
-            // 1. Lock authoritative Set-of-Mark IDs FIRST so image badges & click lookup match 1:1
+            // DSH CUA-aligned loop: lock to the frontmost external app's single window + AX element IDs.
             status = .capturing
-            let tree = config.useAccessibilityTree
-                ? AccessibilityTreeService.shared.captureFrontmostSummary(
-                    screenSize: activeBounds.size,
-                    screenOrigin: activeBounds.origin,
-                    pixelImageSize: isPixelModel ? activePixelImageSize : nil,
-                    targetApp: lastExternalApp
-                )
-                : ""
-
-            // 2. Capture fresh frame strictly AFTER AX tags are updated so badges & text list match 100%
-            let cutoff = max(lastActionFinishedAt, Date())
-            LiveScreenStreamService.shared.requestImmediateFrame()
-            let frames = await LiveScreenStreamService.shared.waitForFreshFrame(after: cutoff, timeoutSeconds: 0.28)
+            let frontPID = NSWorkspace.shared.frontmostApplication.flatMap {
+                $0.processIdentifier == ProcessInfo.processInfo.processIdentifier ? nil : $0.processIdentifier
+            } ?? lastExternalApp?.processIdentifier
+            let targetWinInfo = await ScreenCaptureService.shared.targetWindowBounds(for: frontPID)
             guard !Task.isCancelled && !isPausedFlag else { return makeOutcome(.cancelled, "操作已取消") }
 
+            let tree: String
             let frameBase64: String
             let framePixelSize: CGSize
-            if let latest = frames.last, latest.timestamp > cutoff {
-                frameBase64 = latest.base64JPEG
-                lastKnownScreenSize = latest.screenSize
-                framePixelSize = CGSize(width: latest.width, height: latest.height)
-            } else if let shot = try? await ScreenCaptureService.shared.captureMainDisplay(
-                maxDimension: captureMaxDim,
-                jpegQuality: captureQuality,
-                displayID: activeDisplayID
-            ) {
-                frameBase64 = shot.base64JPEG
-                lastKnownScreenSize = shot.screenSize
-                framePixelSize = CGSize(width: shot.imageWidth, height: shot.imageHeight)
-            } else if let fallback = frames.last {
-                frameBase64 = fallback.base64JPEG
-                lastKnownScreenSize = fallback.screenSize
-                framePixelSize = CGSize(width: fallback.width, height: fallback.height)
+
+            if let winInfo = targetWinInfo {
+                let winBounds = winInfo.bounds
+                activeDisplayOrigin = winBounds.origin
+                lastKnownScreenSize = winBounds.size
+                tree = config.useAccessibilityTree
+                    ? AccessibilityTreeService.shared.captureFrontmostSummary(
+                        screenSize: winBounds.size,
+                        screenOrigin: winBounds.origin,
+                        pixelImageSize: nil,
+                        targetApp: winInfo.window.owningApplication.flatMap { NSRunningApplication(processIdentifier: $0.processID) } ?? lastExternalApp
+                    )
+                    : ""
+                if let shot = try? await ScreenCaptureService.shared.captureWindow(
+                    winInfo.window,
+                    maxDimension: max(1440, captureMaxDim),
+                    jpegQuality: max(0.76, captureQuality),
+                    drawOverlays: config.useAccessibilityTree
+                ) {
+                    frameBase64 = shot.base64JPEG
+                    framePixelSize = CGSize(width: shot.imageWidth, height: shot.imageHeight)
+                    activeDisplayOrigin = shot.windowOrigin
+                    lastKnownScreenSize = shot.screenSize
+                } else if let fallbackShot = try? await ScreenCaptureService.shared.captureMainDisplay(
+                    maxDimension: captureMaxDim,
+                    jpegQuality: captureQuality,
+                    displayID: activeDisplayID
+                ) {
+                    frameBase64 = fallbackShot.base64JPEG
+                    framePixelSize = CGSize(width: fallbackShot.imageWidth, height: fallbackShot.imageHeight)
+                    activeDisplayOrigin = fallbackShot.windowOrigin
+                    lastKnownScreenSize = fallbackShot.screenSize
+                } else {
+                    let msg = "无法获取窗口画面"
+                    if !isDelegated { pauseExecution(reason: msg) }
+                    return makeOutcome(.blocked, msg)
+                }
             } else {
-                let msg = "无法获取屏幕画面"
-                if !isDelegated { pauseExecution(reason: msg) }
-                return makeOutcome(.blocked, msg)
+                activeDisplayOrigin = activeBounds.origin
+                lastKnownScreenSize = activeBounds.size
+                tree = config.useAccessibilityTree
+                    ? AccessibilityTreeService.shared.captureFrontmostSummary(
+                        screenSize: activeBounds.size,
+                        screenOrigin: activeBounds.origin,
+                        pixelImageSize: nil,
+                        targetApp: lastExternalApp
+                    )
+                    : ""
+                let isInitialRound = (lastActionFinishedAt == .distantPast)
+                let cutoff = isInitialRound ? .distantPast : Date()
+                LiveScreenStreamService.shared.requestImmediateFrame()
+                let frames = await LiveScreenStreamService.shared.waitForFreshFrame(
+                    after: cutoff,
+                    timeoutSeconds: isInitialRound ? 0.12 : 0.26
+                )
+                guard !Task.isCancelled && !isPausedFlag else { return makeOutcome(.cancelled, "操作已取消") }
+
+                if let latest = frames.last, isInitialRound || latest.timestamp > cutoff {
+                    frameBase64 = latest.base64JPEG
+                    lastKnownScreenSize = latest.screenSize
+                    framePixelSize = CGSize(width: latest.width, height: latest.height)
+                } else if let shot = try? await ScreenCaptureService.shared.captureMainDisplay(
+                    maxDimension: captureMaxDim,
+                    jpegQuality: captureQuality,
+                    displayID: activeDisplayID
+                ) {
+                    frameBase64 = shot.base64JPEG
+                    lastKnownScreenSize = shot.screenSize
+                    framePixelSize = CGSize(width: shot.imageWidth, height: shot.imageHeight)
+                } else if let fallback = frames.last {
+                    frameBase64 = fallback.base64JPEG
+                    lastKnownScreenSize = fallback.screenSize
+                    framePixelSize = CGSize(width: fallback.width, height: fallback.height)
+                } else {
+                    let msg = "无法获取屏幕画面"
+                    if !isDelegated { pauseExecution(reason: msg) }
+                    return makeOutcome(.blocked, msg)
+                }
             }
             activePixelImageSize = isPixelModel ? framePixelSize : nil
 
@@ -874,6 +876,14 @@ final class SkydiveAgentEngine: ObservableObject {
         let client = OmniRealtimeStreamClient()
         self.omniRealtimeClient = client
 
+        client.onAudioLevel = { [weak self, weak client] level in
+            Task { @MainActor in
+                guard let self, let client, self.omniRealtimeClient === client else { return }
+                let smoothed = self.liveAudioLevel * 0.42 + level * 0.58
+                self.liveAudioLevel = smoothed < 0.015 ? 0 : smoothed
+            }
+        }
+
         client.onSessionReady = { [weak self, weak client] in
             Task { @MainActor in
                 guard let self, let client, self.omniRealtimeClient === client else { return }
@@ -889,7 +899,7 @@ final class SkydiveAgentEngine: ObservableObject {
                     try RealtimeAudioCaptureService.shared.start()
                     self.isLiveVoiceStreaming = true
                     self.status = .capturing
-                    OverlayState.shared.statusBanner = "🎙️ 千问语音已就绪 · 请直接说话..."
+                    OverlayState.shared.statusBanner = "实时语音已就绪 · 请直接说话..."
                     self.appendLog(kind: .system, title: "Realtime 语音已就绪", detail: "纯语音文字互转已开启，识别后直连 Pi · DeepSeek ×4 执行")
                 } catch {
                     let msg = error.localizedDescription

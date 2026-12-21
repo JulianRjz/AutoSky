@@ -43,6 +43,7 @@ final class OmniRealtimeStreamClient {
     var onToolCalls: (([RealtimeToolCall]) -> Void)?
     var onTextDelta: ((String) -> Void)?
     var onAudioDelta: ((String) -> Void)?
+    var onAudioLevel: ((CGFloat) -> Void)?
     var onSpeechStarted: (() -> Void)?
     var onSpeechStopped: (() -> Void)?
     var onUserTranscriptDelta: ((String) -> Void)?
@@ -200,8 +201,31 @@ final class OmniRealtimeStreamClient {
         }
     }
 
+    static func pcm16Level(from base64: String) -> CGFloat {
+        guard let data = Data(base64Encoded: base64), data.count >= 4 else { return 0 }
+        let sampleCount = data.count / 2
+        let stride = max(1, sampleCount / 160)
+        var sumSq: Double = 0
+        var count = 0
+        data.withUnsafeBytes { raw in
+            guard let ptr = raw.baseAddress?.assumingMemoryBound(to: Int16.self) else { return }
+            var i = 0
+            while i < sampleCount {
+                let s = Double(ptr[i]) / 32768.0
+                sumSq += s * s
+                count += 1
+                i += stride
+            }
+        }
+        guard count > 0 else { return 0 }
+        let rms = sqrt(sumSq / Double(count))
+        return CGFloat(min(1.0, max(0.0, pow(rms * 8.5, 0.72))))
+    }
+
     /// Push raw 16kHz PCM16 audio chunk via `input_audio_buffer.append`.
     func sendAudioChunk(base64PCM16: String) {
+        let level = Self.pcm16Level(from: base64PCM16)
+        onAudioLevel?(level)
         sendQueue.async { [weak self] in
             guard let self = self, self.isSessionReady, self.webSocketTask != nil else { return }
             let payload: [String: Any] = [
@@ -720,6 +744,7 @@ final class OmniRealtimeStreamClient {
                         }
                         pendingAudioChunks.removeAll()
                     }
+                    onAudioLevel?(Self.pcm16Level(from: audioB64))
                     onAudioDelta?(audioB64)
                 }
             }

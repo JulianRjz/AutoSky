@@ -15,6 +15,8 @@ final class DSHCuaNativeClient {
     private var buffer = Data()
     private var nextReqID: Int = 1
     private var pending: [String: CheckedContinuation<[String: Any], Error>] = [:]
+    private var cachedAppHandles: [pid_t: String] = [:]
+    private var permissionDeniedUntil: TimeInterval = 0
 
     var isAvailable: Bool {
         helperURL() != nil
@@ -43,6 +45,7 @@ final class DSHCuaNativeClient {
         }
         process = nil
         buffer.removeAll()
+        cachedAppHandles.removeAll()
     }
 
     private func ensureRunning() throws {
@@ -91,8 +94,13 @@ final class DSHCuaNativeClient {
                 continue
             }
             if (obj["ok"] as? Bool) == false || obj["error"] != nil {
-                let errMsg = (obj["error"] as? [String: Any])?["message"] as? String ?? "dsh-cua-native error"
-                cont.resume(throwing: NSError(domain: "DSHCuaNative", code: -2, userInfo: [NSLocalizedDescriptionKey: errMsg]))
+                let errDict = obj["error"] as? [String: Any]
+                let errCode = errDict?["code"] as? String ?? ""
+                let errMsg = errDict?["message"] as? String ?? "dsh-cua-native error"
+                if errCode == "PERMISSION_DENIED" {
+                    self.permissionDeniedUntil = ProcessInfo.processInfo.systemUptime + 15.0
+                }
+                cont.resume(throwing: NSError(domain: "DSHCuaNative", code: -2, userInfo: [NSLocalizedDescriptionKey: errMsg, "code": errCode]))
             } else {
                 cont.resume(returning: (obj["result"] as? [String: Any]) ?? obj)
             }
@@ -124,14 +132,33 @@ final class DSHCuaNativeClient {
     // MARK: - Window & App Resolution
 
     private func resolveWindow(for app: NSRunningApplication, at screenPoint: CGPoint?) async -> (appHandle: String, windowId: String, bounds: CGRect)? {
+        guard ProcessInfo.processInfo.systemUptime >= permissionDeniedUntil else { return nil }
         guard let selector = app.bundleIdentifier ?? app.localizedName else { return nil }
-        guard let appRes = try? await call(method: "getApp", params: ["selector": selector]),
-              let appHandle = (appRes["appHandle"] as? String) ?? (appRes["handle"] as? String) else {
-            return nil
+        let pid = app.processIdentifier
+
+        var appHandle = cachedAppHandles[pid]
+        var windows: [[String: Any]]?
+
+        if let cached = appHandle,
+           let winRes = try? await call(method: "listWindows", params: ["appHandle": cached]),
+           let list = (winRes["windows"] as? [[String: Any]]) ?? (winRes["result"] as? [[String: Any]]) {
+            windows = list
+        } else {
+            cachedAppHandles.removeValue(forKey: pid)
+            guard let appRes = try? await call(method: "getApp", params: ["selector": selector]),
+                  let freshHandle = (appRes["appHandle"] as? String) ?? (appRes["handle"] as? String) else {
+                return nil
+            }
+            cachedAppHandles[pid] = freshHandle
+            appHandle = freshHandle
+            guard let winRes = try? await call(method: "listWindows", params: ["appHandle": freshHandle]),
+                  let list = (winRes["windows"] as? [[String: Any]]) ?? (winRes["result"] as? [[String: Any]]) else {
+                return nil
+            }
+            windows = list
         }
-        guard let winRes = try? await call(method: "listWindows", params: ["appHandle": appHandle]),
-              let windows = (winRes["windows"] as? [[String: Any]]) ?? (winRes["result"] as? [[String: Any]]),
-              !windows.isEmpty else {
+
+        guard let resolvedHandle = appHandle, let windows, !windows.isEmpty else {
             return nil
         }
 
@@ -153,13 +180,13 @@ final class DSHCuaNativeClient {
 
         if let pt = screenPoint,
            let hit = parsed.first(where: { $0.isOnScreen && $0.bounds.contains(pt) }) {
-            return (appHandle, hit.id, hit.bounds)
+            return (resolvedHandle, hit.id, hit.bounds)
         }
         if let first = parsed.first(where: { $0.isOnScreen }) ?? parsed.first {
             if let pt = screenPoint, !first.bounds.contains(pt) {
                 return nil
             }
-            return (appHandle, first.id, first.bounds)
+            return (resolvedHandle, first.id, first.bounds)
         }
         return nil
     }

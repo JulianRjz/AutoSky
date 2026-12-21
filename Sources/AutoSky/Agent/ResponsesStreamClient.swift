@@ -80,9 +80,10 @@ final class ResponsesStreamClient {
         严格返回纯 JSON（禁止 Markdown 或额外解释），格式：
         \(formatLine)
 
-        【DSH 官方 CUA 像素坐标与精准点击规则】：
-        1. **坐标体系（最重要）**：当前截图分辨率为 **\(imageWidth)×\(imageHeight) 像素**（左上角为 0,0，右下角为 \(imageWidth),\(imageHeight)）。传 click/double_click/triple_click/right_click/middle_click/move/drag/scroll/annotate 时，**必须直接传目标控件中心在该截图上的精确像素坐标 x (0~\(imageWidth)), y (0~\(imageHeight))**！（若系统提供了控件编号且明确对应，也可传 "id": 编号）。
-        2. 画面上的红色十字准星标记了上一步点击落点，若发现点偏请对照准星直接微调像素坐标。
+        【DSH 官方 CUA 单窗口 + AX 元素 ID 精准点击规则】：
+        1. **优先传控件 ID（最重要，零坐标误差）**：当前截图为**目标应用单个窗口**（分辨率 **\(imageWidth)×\(imageHeight) 像素**），图中红框编号 `[#id]` 与下方辅助功能控件列表一一对应。只要目标控件有对应编号，click/double_click/right_click/type 等动作**必须优先传 `"id": 编号`**！
+        2. **无编号时才传窗口像素坐标**：仅当目标控件没有编号（如自绘 Canvas / 未暴露 AX 的网页区域）时，才传该窗口截图上的精确像素坐标 `x` (`0~\(imageWidth)`), `y` (`0~\(imageHeight)`)（左上角为 `0,0`，右下角为 `\(imageWidth),\(imageHeight)`）。
+        3. 画面上的红色十字准星标记了上一步点击落点，若发现点偏请对照准星直接微调。
         3. 网页搜索或访问网站优先直接用 open_url（如 https://www.google.com/search?q=关键词）；打开或关闭本地应用直接用 open_app / close_app（如 Safari、Firefox、Google Chrome、微信、访达），不要用 Spotlight 敲字，也不要反复按 Cmd+Q。
         4. 发消息/搜索联系人时，先确认点中了输入框再输入文字；点击普通按钮或切换页面后先停下看下一帧新画面，不要盲打字。
         \(planRule)

@@ -36,6 +36,22 @@ enum RealtimePlan {
             if let one = try? decoder.decode(AgentDecision.self, from: data) {
                 return AgentPlan(thought: one.thought, actions: [one])
             }
+            if let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let doneVal = obj["done"] {
+                let thought = (obj["thought"] as? String) ?? ""
+                if let msg = doneVal as? String, !msg.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    return AgentPlan(
+                        thought: thought.isEmpty ? msg : thought,
+                        actions: [AgentDecision(thought: thought, action: .done, message: msg)]
+                    )
+                } else if (doneVal as? Bool) == true {
+                    let msg = thought.isEmpty ? "已完成" : thought
+                    return AgentPlan(
+                        thought: thought,
+                        actions: [AgentDecision(thought: thought, action: .done, message: msg)]
+                    )
+                }
+            }
         }
 
         // Handle concatenated top-level JSON objects like `{...}{...}` emitted by the model

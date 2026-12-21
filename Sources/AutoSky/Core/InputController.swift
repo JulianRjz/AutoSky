@@ -84,7 +84,7 @@ final class InputController {
     func click(at point: CGPoint) async {
         guard !Task.isCancelled else { return }
         move(to: point)
-        try? await Task.sleep(nanoseconds: 40_000_000)
+        try? await Task.sleep(nanoseconds: 35_000_000)
 
         guard !Task.isCancelled else { return }
         let down = CGEvent(
@@ -102,7 +102,7 @@ final class InputController {
         )
         up?.setIntegerValueField(.mouseEventClickState, value: 1)
         post(down)
-        try? await Task.sleep(nanoseconds: 35_000_000)
+        try? await Task.sleep(nanoseconds: 30_000_000)
         post(up)
     }
 

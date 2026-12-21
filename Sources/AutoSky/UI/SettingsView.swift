@@ -80,6 +80,7 @@ struct SettingsView: View {
             }
         }
         .frame(width: 500, height: 470)
+        .background(.ultraThinMaterial)
         .onAppear {
             permissions.startMonitoring()
             if vm.codexStatus == .unchecked {
@@ -95,137 +96,75 @@ struct SettingsView: View {
 
     private var modelTab: some View {
         VStack(alignment: .leading, spacing: 14) {
-            // Mode Segmented Picker
+            // Single core knob: Thinking / Planning Effort
             VStack(alignment: .leading, spacing: 6) {
-                Text("连接方式")
+                Text("思考强度")
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundColor(.secondary)
-                Picker("", selection: $config.engineMode) {
-                    ForEach(TransportEngineMode.allCases) { mode in
-                        Text(mode.title).tag(mode)
-                    }
+                Picker("", selection: $config.planningEffort) {
+                    Text("不规划").tag(PlanningEffort.none)
+                    Text("快慢双模").tag(PlanningEffort.adaptive)
+                    Text("标准").tag(PlanningEffort.low)
+                    Text("深度").tag(PlanningEffort.medium)
                 }
                 .labelsHidden()
                 .pickerStyle(.segmented)
-                .onChange(of: config.engineMode) { _, _ in
-                    vm.testResult = nil
-                }
+                Text(planningEffortHint)
+                    .font(.system(size: 11))
+                    .foregroundColor(.secondary)
             }
 
-            // Mode-specific fields in one clean card
+            // Minimal connection card
             VStack(alignment: .leading, spacing: 10) {
-                if config.engineMode == .dualVision {
-                    fieldRow("接口地址") {
-                        TextField("网关 /v1", text: $config.httpBaseURL).textFieldStyle(.roundedBorder)
-                    }
-                    fieldRow("视觉模型") {
-                        TextField("gt-6.1-te-a", text: $config.httpModel).textFieldStyle(.roundedBorder)
-                    }
-                    apiKeyRow
-                    fieldRow("规划强度") {
-                        Picker("", selection: $config.planningEffort) {
-                            Text("不规划").tag(PlanningEffort.none)
-                            Text("快慢双模").tag(PlanningEffort.adaptive)
-                            Text("标准").tag(PlanningEffort.low)
-                            Text("深度").tag(PlanningEffort.medium)
-                        }
-                        .labelsHidden()
-                        .pickerStyle(.segmented)
-                    }
-                    Text("Pi 管理持续会话，桌面操作统一由 Responses SSE（Set-of-Mark + 红十字准星 + DSH CUA）执行。")
-                        .font(.caption).foregroundColor(.secondary)
-                } else if config.engineMode == .httpResponses {
-                    fieldRow("接口地址") {
-                        TextField("https://api.openai.com/v1", text: $config.httpBaseURL)
-                            .textFieldStyle(.roundedBorder)
-                    }
-                    fieldRow("模型名称") {
-                        TextField("gpt-4.1", text: $config.httpModel)
-                            .textFieldStyle(.roundedBorder)
-                    }
-                    apiKeyRow
-                    Divider().padding(.vertical, 2)
-                    fieldRow("接口协议") {
-                        Picker("", selection: $config.httpAPIProtocol) {
-                            Text("自动").tag(HTTPAPIProtocol.auto)
-                            Text("Responses").tag(HTTPAPIProtocol.responses)
-                            Text("Chat").tag(HTTPAPIProtocol.chatCompletions)
-                        }
-                        .labelsHidden()
-                        .pickerStyle(.segmented)
-                    }
-                    fieldRow("规划强度") {
-                        Picker("", selection: $config.planningEffort) {
-                            Text("不规划").tag(PlanningEffort.none)
-                            Text("快慢双模").tag(PlanningEffort.adaptive)
-                            Text("标准").tag(PlanningEffort.low)
-                            Text("深度").tag(PlanningEffort.medium)
-                        }
-                        .labelsHidden()
-                        .pickerStyle(.segmented)
-                    }
-                    if config.planningEffort == .adaptive {
-                        Text("首轮规划与纠偏用慢思考，中间执行自动切极速无思考")
-                            .font(.system(size: 11))
-                            .foregroundColor(.secondary)
-                            .padding(.leading, 80)
-                    }
-                } else if config.engineMode == .chatgptPlan {
-                    HStack(spacing: 8) {
-                        Image(systemName: vm.codexStatus.isUsable ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
-                            .foregroundColor(vm.codexStatus.isUsable ? .green : .orange)
-                        Text(vm.codexStatus.summary)
-                            .font(.system(size: 12))
-                            .fixedSize(horizontal: false, vertical: true)
-                        Spacer()
-                        Button("刷新") { refreshCodexStatus() }
-                            .controlSize(.small)
-                    }
-                    Divider().padding(.vertical, 2)
-                    fieldRow("指定模型") {
-                        TextField("留空使用默认订阅模型", text: $config.codexModel)
-                            .textFieldStyle(.roundedBorder)
-                    }
-                    fieldRow("思考强度") {
-                        Picker("", selection: $config.codexEffort) {
-                            Text("极速").tag("none")
-                            Text("标准").tag("low")
-                            Text("深度").tag("medium")
-                        }
-                        .labelsHidden()
-                        .pickerStyle(.segmented)
-                    }
-                } else {
-                    fieldRow("WS 地址") {
-                        TextField("wss://dashscope.aliyuncs.com/api-ws/v1/realtime", text: $config.realtimeWSURL)
-                            .textFieldStyle(.roundedBorder)
-                    }
-                    fieldRow("模型名称") {
-                        TextField("qwen-omni-turbo-realtime", text: $config.realtimeModel)
-                            .textFieldStyle(.roundedBorder)
-                    }
-                    fieldRow("视觉网关") {
-                        TextField("留空自动从 WS 地址推导 /v1", text: $config.httpBaseURL)
-                            .textFieldStyle(.roundedBorder)
-                    }
-                    apiKeyRow
-                    fieldRow("规划强度") {
-                        Picker("", selection: $config.planningEffort) {
-                            Text("不规划").tag(PlanningEffort.none)
-                            Text("快慢双模").tag(PlanningEffort.adaptive)
-                            Text("标准").tag(PlanningEffort.low)
-                            Text("深度").tag(PlanningEffort.medium)
-                        }
-                        .labelsHidden()
-                        .pickerStyle(.segmented)
-                    }
-                    Text("Realtime 仅负责实时语音文字互转与拟人语音播报，思考、对话与桌面操作统一由 Pi + Responses SSE 执行。")
-                        .font(.caption).foregroundColor(.secondary)
+                fieldRow("接口地址") {
+                    TextField("http://ai-api.jdcloud.com/v1", text: $config.httpBaseURL)
+                        .textFieldStyle(.roundedBorder)
                 }
+                fieldRow("视觉模型") {
+                    TextField("jd/deepseek-v4.1-flash-1214", text: $config.httpModel)
+                        .textFieldStyle(.roundedBorder)
+                }
+                apiKeyRow
+
+                DisclosureGroup("语音对话设置（Realtime）", isExpanded: $vm.showAdvanced) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        fieldRow("WS 地址") {
+                            TextField("ws://ai-api.jdcloud.com/v1/speech", text: $config.realtimeWSURL)
+                                .textFieldStyle(.roundedBorder)
+                        }
+                        fieldRow("语音模型") {
+                            TextField("qwen3.8-omni-flash-realtime-a", text: $config.realtimeModel)
+                                .textFieldStyle(.roundedBorder)
+                        }
+                    }
+                    .padding(.top, 6)
+                }
+                .font(.system(size: 12))
+                .foregroundColor(.secondary)
+
+                Text("日常打字直走 Pi + SSE（不走 Realtime）；点击对话按钮自动开启 Realtime 语音聊天。")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
             }
             .padding(12)
-            .background(Color.primary.opacity(0.04))
-            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .background(
+                ZStack {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.ultraThinMaterial)
+                    RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white.opacity(0.06))
+                }
+            )
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(
+                        LinearGradient(
+                            colors: [Color.white.opacity(0.32), Color.white.opacity(0.08)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: 0.7
+                    )
+            )
 
             // Connection Test Bar
             HStack(spacing: 10) {
@@ -279,8 +218,24 @@ struct SettingsView: View {
                 Toggle("辅助功能树精准定位（Set-of-Mark）", isOn: $config.useAccessibilityTree)
             }
             .padding(12)
-            .background(Color.primary.opacity(0.04))
-            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .background(
+                ZStack {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.ultraThinMaterial)
+                    RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white.opacity(0.06))
+                }
+            )
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(
+                        LinearGradient(
+                            colors: [Color.white.opacity(0.32), Color.white.opacity(0.08)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: 0.7
+                    )
+            )
 
             // Voice & Human-like TTS card
             VStack(alignment: .leading, spacing: 10) {
@@ -342,8 +297,24 @@ struct SettingsView: View {
                 }
             }
             .padding(12)
-            .background(Color.primary.opacity(0.04))
-            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .background(
+                ZStack {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.ultraThinMaterial)
+                    RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white.opacity(0.06))
+                }
+            )
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(
+                        LinearGradient(
+                            colors: [Color.white.opacity(0.32), Color.white.opacity(0.08)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: 0.7
+                    )
+            )
 
             DisclosureGroup("高级参数", isExpanded: $vm.showAdvanced) {
                 VStack(alignment: .leading, spacing: 10) {
@@ -406,8 +377,24 @@ struct SettingsView: View {
                 .padding(.top, 8)
             }
             .padding(12)
-            .background(Color.primary.opacity(0.04))
-            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .background(
+                ZStack {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.ultraThinMaterial)
+                    RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white.opacity(0.06))
+                }
+            )
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(
+                        LinearGradient(
+                            colors: [Color.white.opacity(0.32), Color.white.opacity(0.08)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: 0.7
+                    )
+            )
         }
     }
 
@@ -443,8 +430,24 @@ struct SettingsView: View {
                 }
             }
             .padding(12)
-            .background(Color.primary.opacity(0.04))
-            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .background(
+                ZStack {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.ultraThinMaterial)
+                    RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white.opacity(0.06))
+                }
+            )
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(
+                        LinearGradient(
+                            colors: [Color.white.opacity(0.32), Color.white.opacity(0.08)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: 0.7
+                    )
+            )
 
             HStack {
                 if permissions.allCorePermissionsGranted {
@@ -468,8 +471,24 @@ struct SettingsView: View {
                 shortcutRow("紧急停止任务", keys: "⌘ ⇧ Esc")
             }
             .padding(12)
-            .background(Color.primary.opacity(0.04))
-            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .background(
+                ZStack {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.ultraThinMaterial)
+                    RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white.opacity(0.06))
+                }
+            )
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(
+                        LinearGradient(
+                            colors: [Color.white.opacity(0.32), Color.white.opacity(0.08)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: 0.7
+                    )
+            )
         }
     }
 
@@ -493,6 +512,15 @@ struct SettingsView: View {
                 }
                 .buttonStyle(.borderless)
             }
+        }
+    }
+
+    private var planningEffortHint: String {
+        switch config.planningEffort {
+        case .none: return "极速模式：跳过规划清单，直接执行动作"
+        case .adaptive: return "首轮规划与纠偏用慢思考，中间执行自动切极速"
+        case .low: return "标准规划：轻量拆解步骤，兼顾速度与准确度"
+        case .medium: return "深度规划：适合复杂多步任务"
         }
     }
 
@@ -552,93 +580,25 @@ struct SettingsView: View {
         vm.isTesting = true
         vm.testResult = nil
         let state = vm
-
-        if config.engineMode == .chatgptPlan {
-            let model = config.codexModel
-            let effort = config.codexEffort
-            Task { @MainActor in
-                defer { state.isTesting = false }
-                do {
-                    let reply = try await CodexPlanStreamClient.shared.testConnection(model: model, effort: effort)
-                    state.testSucceeded = true
-                    state.testResult = reply
-                } catch {
-                    state.testSucceeded = false
-                    state.testResult = error.localizedDescription
-                }
-            }
-            return
-        }
-
-        if config.engineMode == .dualVision {
-            Task { @MainActor in
-                defer { state.isTesting = false }
-                do {
-                    let client = try DeepSeekVision(base: config.httpBaseURL, key: config.apiKey)
-                    defer { client.close() }
-                    try await client.test()
-                    state.testSucceeded = true
-                    state.testResult = "已连通 · DeepSeek 视觉测试通过"
-                } catch {
-                    state.testSucceeded = false
-                    state.testResult = error.localizedDescription
-                }
-            }
-            return
-        }
-
-        if config.engineMode == .httpResponses {
-            let baseURL = config.httpBaseURL
-            let apiKey = config.apiKey
-            let model = config.httpModel
-            let apiProtocol = config.httpAPIProtocol
-            Task { @MainActor in
-                defer { state.isTesting = false }
-                do {
-                    let reply = try await ResponsesStreamClient.shared.testConnection(
-                        baseURL: baseURL,
-                        apiKey: apiKey,
-                        model: model,
-                        apiProtocol: apiProtocol
-                    )
-                    state.testSucceeded = true
-                    state.testResult = "已连通 · \(reply)"
-                } catch {
-                    state.testSucceeded = false
-                    state.testResult = error.localizedDescription
-                }
-            }
-            return
-        }
-
-        let client = OmniRealtimeStreamClient()
-        let test = Task { @MainActor in
-            defer { client.disconnect(); state.isTesting = false }
+        let baseURL = config.httpBaseURL
+        let apiKey = config.apiKey
+        let model = config.httpModel
+        let apiProtocol = config.httpAPIProtocol
+        Task { @MainActor in
+            defer { state.isTesting = false }
             do {
-                try client.connect(wsBaseURL: config.realtimeWSURL, apiKey: config.apiKey, model: config.realtimeModel)
-                for _ in 0..<100 {
-                    try await Task.sleep(nanoseconds: 100_000_000)
-                    if state.testResult != nil { return }
-                }
-                state.testSucceeded = false
-                state.testResult = "连接超时"
+                let reply = try await ResponsesStreamClient.shared.testConnection(
+                    baseURL: baseURL,
+                    apiKey: apiKey,
+                    model: model,
+                    apiProtocol: apiProtocol
+                )
+                state.testSucceeded = true
+                state.testResult = "已连通 · \(reply)"
             } catch {
                 state.testSucceeded = false
                 state.testResult = error.localizedDescription
             }
         }
-        client.onSessionReady = {
-            Task { @MainActor in
-                state.testSucceeded = true
-                state.testResult = "Realtime WebSocket 已连通"
-            }
-        }
-        client.onError = { message in
-            Task { @MainActor in
-                state.testSucceeded = false
-                state.testResult = message
-            }
-        }
-        _ = test
     }
 }

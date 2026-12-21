@@ -5,15 +5,14 @@ final class FloatingHUDViewModel: ObservableObject {
     @Published var inputText: String = ""
     @Published var isExpanded: Bool = false
     @Published var showLogs: Bool = false
+    @Published var isHoveringMiniBar: Bool = false
 
     func targetSize(isLiveActive: Bool) -> CGSize {
         if isExpanded {
-            return CGSize(width: 520, height: showLogs ? 336 : 96)
+            return CGSize(width: 540, height: showLogs ? 358 : 104)
         }
-        if isLiveActive {
-            return CGSize(width: 472, height: 52)
-        }
-        return CGSize(width: 64, height: 64)
+        // Always keep Skydive's compact Orb + small Liquid Glass bar below (never a wide horizontal bar).
+        return CGSize(width: isLiveActive ? 210 : 148, height: 98)
     }
 }
 
@@ -22,6 +21,7 @@ struct SkydiveOrbView: View {
     let status: AgentStatus
     let isListening: Bool
     let size: CGFloat
+    var audioLevel: CGFloat = 0
 
     private var palette: (base: Color, c1: Color, c2: Color, c3: Color, core: Color) {
         if isListening {
@@ -97,12 +97,34 @@ struct SkydiveOrbView: View {
             let t = context.date.timeIntervalSinceReferenceDate * speed
             let pal = palette
             let r = size
-            // Gentle liquid droplet squish & float
-            let scaleX = 1.0 + 0.028 * sin(t * 1.4)
-            let scaleY = 1.0 - 0.028 * sin(t * 1.4)
+            // Gentle liquid droplet squish, audio-reactive bloom & float
+            let audioPulse = 1.0 + Double(audioLevel) * 0.14
+            let scaleX = (1.0 + 0.028 * sin(t * 1.4)) * audioPulse
+            let scaleY = (1.0 - 0.028 * sin(t * 1.4)) * audioPulse
             let floatY = (size > 36 ? 1.6 : 0.0) * sin(t * 1.1)
 
             ZStack {
+                // Razor-thin rotating aurora status ring while active or listening
+                if status.isActive || isListening {
+                    Circle()
+                        .strokeBorder(
+                            AngularGradient(
+                                colors: [
+                                    pal.c1.opacity(0.05),
+                                    pal.c1.opacity(0.88),
+                                    pal.core.opacity(0.95),
+                                    pal.c2.opacity(0.75),
+                                    pal.c3.opacity(0.10)
+                                ],
+                                center: .center
+                            ),
+                            lineWidth: size > 40 ? 2.0 : 1.5
+                        )
+                        .frame(width: r + (size > 40 ? 7 : 5), height: r + (size > 40 ? 7 : 5))
+                        .rotationEffect(.degrees((t * 110).truncatingRemainder(dividingBy: 360)))
+                        .scaleEffect(1.0 + Double(audioLevel) * 0.10)
+                }
+
                 // Deep translucent glass sphere with swirling internal plasma blobs
                 ZStack {
                     // Deep base
@@ -273,10 +295,8 @@ struct FloatingHUDView: View {
         Group {
             if vm.isExpanded {
                 expandedCapsuleView
-            } else if isLiveBarActive {
-                liveActionBarView
             } else {
-                collapsedOrbView
+                orbWithLiquidBarView
             }
         }
         .onChange(of: vm.isExpanded) { _, expanded in
@@ -316,8 +336,9 @@ struct FloatingHUDView: View {
     // MARK: - Unified Live Action Bar (Orb + Top Docked Action Bar)
 
     private var liveActionBarView: some View {
-        HStack(spacing: 10) {
-            // Live 3D orb fused on the left — click to expand full command capsule
+        let voiceOn = speech.isListening || speech.isContinuousMode || engine.isLiveVoiceStreaming
+        return HStack(spacing: 11) {
+            // Live 3D orb fused on the left — click to expand command capsule
             Button {
                 withAnimation(.spring(response: 0.3, dampingFraction: 0.84)) {
                     vm.isExpanded = true
@@ -325,7 +346,7 @@ struct FloatingHUDView: View {
             } label: {
                 SkydiveOrbView(
                     status: engine.status,
-                    isListening: speech.isListening || engine.isLiveVoiceStreaming,
+                    isListening: voiceOn,
                     size: 32
                 )
                 .frame(width: 34, height: 34)
@@ -333,44 +354,43 @@ struct FloatingHUDView: View {
             .buttonStyle(.plain)
             .help("展开指令输入框与执行日志 (⌘⇧K)")
 
-            // Live status + current action text (tap to expand)
-            VStack(alignment: .leading, spacing: 1.5) {
+            // Live status + current action headline
+            VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     if speech.isSpeaking {
-                        Text("🔊 播报中")
-                            .font(.system(size: 9.5, weight: .bold, design: .monospaced))
-                            .foregroundColor(.mint)
-                    } else if speech.isListening || speech.isContinuousMode {
-                        HStack(spacing: 3.5) {
-                            Circle()
-                                .fill(Color.pink)
-                                .frame(width: 5.5, height: 5.5)
-                            Text("随时对话中")
-                                .font(.system(size: 9.5, weight: .bold, design: .monospaced))
-                                .foregroundColor(.pink.opacity(0.95))
+                        HStack(spacing: 4) {
+                            Circle().fill(Color.mint).frame(width: 5, height: 5)
+                            Text("播报中")
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundColor(.mint.opacity(0.95))
+                        }
+                    } else if voiceOn {
+                        HStack(spacing: 4) {
+                            Circle().fill(Color(red: 1.0, green: 0.35, blue: 0.52)).frame(width: 5, height: 5)
+                            Text(engine.isUserSpeaking ? "正在听你说话" : "实时语音对话")
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundColor(Color(red: 1.0, green: 0.55, blue: 0.68))
                         }
                     } else if liveStream.isStreaming {
-                        HStack(spacing: 3.5) {
-                            Circle()
-                                .fill(Color.red)
-                                .frame(width: 5.5, height: 5.5)
-                            Text(String(format: "LIVE %.1f", liveStream.actualFPS))
-                                .font(.system(size: 9.5, weight: .bold, design: .monospaced))
-                                .foregroundColor(.red.opacity(0.95))
+                        HStack(spacing: 4) {
+                            Circle().fill(Color.cyan).frame(width: 5, height: 5)
+                            Text(engine.status == .paused ? "已暂停" : "执行中")
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundColor(engine.status == .paused ? .orange : .cyan.opacity(0.95))
                         }
                     } else {
                         Text(engine.status == .paused ? "已暂停" : "AutoSky")
-                            .font(.system(size: 10, weight: .bold, design: .monospaced))
-                            .foregroundColor(engine.status == .paused ? .orange : .cyan)
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundColor(engine.status == .paused ? .orange : .primary.opacity(0.65))
                     }
 
                     if engine.stepCount > 0 {
-                        Text("第 \(engine.stepCount) 步")
-                            .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
-                            .foregroundColor(.white.opacity(0.65))
-                            .padding(.horizontal, 5)
+                        Text("\(engine.stepCount) 步")
+                            .font(.system(size: 9.5, weight: .medium, design: .monospaced))
+                            .foregroundColor(.primary.opacity(0.62))
+                            .padding(.horizontal, 5.5)
                             .padding(.vertical, 1)
-                            .background(Color.white.opacity(0.10))
+                            .background(Color.white.opacity(0.32))
                             .clipShape(Capsule())
                     }
 
@@ -378,8 +398,8 @@ struct FloatingHUDView: View {
                 }
 
                 Text(liveBarHeadline)
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundColor(.white.opacity(0.95))
+                    .font(.system(size: 12.5, weight: .medium))
+                    .foregroundColor(.primary.opacity(0.92))
                     .lineLimit(1)
                     .truncationMode(.tail)
             }
@@ -391,27 +411,39 @@ struct FloatingHUDView: View {
                 }
             }
 
-            // Quick interactive controls right on the bar
+            // Sleek circular controls
             HStack(spacing: 6) {
                 Button(action: handleVoiceTap) {
-                    let voiceOn = speech.isListening || speech.isContinuousMode || engine.isLiveVoiceStreaming
-                    Image(systemName: voiceOn ? "waveform.circle.fill" : "mic.fill")
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundColor(voiceOn ? .white : .white.opacity(0.85))
-                        .frame(width: 26, height: 26)
-                        .background(voiceOn ? Color.pink : Color.white.opacity(0.12))
+                    Image(systemName: voiceOn ? "waveform" : "mic.fill")
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundColor(voiceOn ? .white : .primary.opacity(0.78))
+                        .frame(width: 27, height: 27)
+                        .background(
+                            voiceOn
+                                ? LinearGradient(
+                                    colors: [Color(red: 1.0, green: 0.28, blue: 0.46), Color(red: 0.96, green: 0.42, blue: 0.32)],
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                )
+                                : LinearGradient(
+                                    colors: [Color.white.opacity(0.45), Color.white.opacity(0.22)],
+                                    startPoint: .top,
+                                    endPoint: .bottom
+                                )
+                        )
                         .clipShape(Circle())
                 }
                 .buttonStyle(.plain)
-                .help("开启 / 关闭随时语音对话 (⌥Space)")
+                .help("开启 / 关闭实时语音对话")
 
                 if engine.status.isActive || engine.status == .paused {
                     Button(action: { engine.togglePause() }) {
                         Image(systemName: engine.status == .paused ? "play.fill" : "pause.fill")
-                            .font(.system(size: 11, weight: .bold))
+                            .font(.system(size: 10.5, weight: .bold))
                             .foregroundColor(.orange)
-                            .frame(width: 26, height: 26)
+                            .frame(width: 27, height: 27)
                             .background(Color.orange.opacity(0.18))
+                            .overlay(Circle().strokeBorder(Color.orange.opacity(0.35), lineWidth: 0.6))
                             .clipShape(Circle())
                     }
                     .buttonStyle(.plain)
@@ -419,10 +451,16 @@ struct FloatingHUDView: View {
 
                     Button(action: { engine.emergencyStop() }) {
                         Image(systemName: "stop.fill")
-                            .font(.system(size: 10, weight: .bold))
+                            .font(.system(size: 9.5, weight: .bold))
                             .foregroundColor(.white)
-                            .frame(width: 26, height: 26)
-                            .background(Color.red.opacity(0.9))
+                            .frame(width: 27, height: 27)
+                            .background(
+                                LinearGradient(
+                                    colors: [Color(red: 0.98, green: 0.28, blue: 0.30), Color(red: 0.86, green: 0.16, blue: 0.24)],
+                                    startPoint: .top,
+                                    endPoint: .bottom
+                                )
+                            )
                             .clipShape(Circle())
                     }
                     .buttonStyle(.plain)
@@ -435,40 +473,96 @@ struct FloatingHUDView: View {
                     }
                 } label: {
                     Image(systemName: "chevron.down")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundColor(.white.opacity(0.75))
-                        .frame(width: 24, height: 24)
-                        .background(Color.white.opacity(0.10))
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundColor(.primary.opacity(0.68))
+                        .frame(width: 25, height: 25)
+                        .background(Color.white.opacity(0.35))
                         .clipShape(Circle())
                 }
                 .buttonStyle(.plain)
-                .help("展开输入与步骤清单")
+                .help("展开输入与步骤时间线")
             }
         }
         .padding(.leading, 8)
         .padding(.trailing, 10)
-        .frame(width: 464, height: 46)
+        .frame(width: 460, height: 48)
         .background(
-            Capsule()
-                .fill(Color.black.opacity(0.76))
-                .background(.ultraThinMaterial, in: Capsule())
+            ZStack {
+                Capsule().fill(.ultraThinMaterial)
+                Capsule().fill(
+                    LinearGradient(
+                        colors: [
+                            Color.white.opacity(0.36),
+                            Color.white.opacity(0.10),
+                            Color.white.opacity(0.20)
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
+                Capsule()
+                    .fill(
+                        LinearGradient(
+                            colors: [Color.white.opacity(0.45), Color.white.opacity(0.0)],
+                            startPoint: .top,
+                            endPoint: .center
+                        )
+                    )
+                    .padding(1)
+            }
         )
         .clipShape(Capsule())
         .overlay(
             Capsule()
-                .strokeBorder(
-                    LinearGradient(
-                        colors: engine.status == .paused
-                            ? [Color.orange.opacity(0.7), Color.white.opacity(0.18)]
-                            : [Color.cyan.opacity(0.65), Color.indigo.opacity(0.45), Color.white.opacity(0.22)],
-                        startPoint: .leading,
-                        endPoint: .trailing
-                    ),
-                    lineWidth: 1.0
-                )
+                .strokeBorder(liquidGlassRim(voiceOn: voiceOn), lineWidth: 1.1)
         )
         .padding(3)
         .background(Color.clear)
+    }
+
+    private func liquidGlassRim(voiceOn: Bool) -> LinearGradient {
+        if voiceOn {
+            return LinearGradient(
+                colors: [
+                    Color.white.opacity(0.75),
+                    Color(red: 1.0, green: 0.42, blue: 0.58).opacity(0.68),
+                    Color(red: 1.0, green: 0.68, blue: 0.42).opacity(0.42)
+                ],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+        }
+        if engine.status == .paused {
+            return LinearGradient(
+                colors: [
+                    Color.white.opacity(0.72),
+                    Color.orange.opacity(0.65),
+                    Color.white.opacity(0.24)
+                ],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+        }
+        if engine.status.isActive {
+            return LinearGradient(
+                colors: [
+                    Color.white.opacity(0.80),
+                    Color.cyan.opacity(0.68),
+                    Color(red: 0.52, green: 0.48, blue: 1.0).opacity(0.48)
+                ],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+        }
+        return LinearGradient(
+            colors: [
+                Color.white.opacity(0.68),
+                Color.white.opacity(0.18),
+                Color.white.opacity(0.34)
+            ],
+            startPoint: .topLeading,
+            endPoint: .bottomTrailing
+        )
     }
 
     private var liveBarHeadline: String {
@@ -483,13 +577,44 @@ struct FloatingHUDView: View {
 
     // MARK: - Collapsed Skydive Floating Orb
 
-    private var collapsedOrbView: some View {
-        ZStack {
+    // MARK: - Audio-Reactive 4-Bar Waveform
+
+    private struct AudioWaveformBars: View {
+        let level: CGFloat
+        let activeColor: Color
+
+        var body: some View {
+            TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { context in
+                let t = context.date.timeIntervalSinceReferenceDate * 6.5
+                let boosted = max(0.18, min(1.0, Double(level) * 1.35 + 0.16))
+                HStack(spacing: 2) {
+                    ForEach(0..<4, id: \.self) { idx in
+                        let phase = Double(idx) * 1.15
+                        let wave = 0.55 + 0.45 * abs(sin(t + phase))
+                        let h = max(3.5, 13.0 * boosted * wave)
+                        Capsule()
+                            .fill(activeColor)
+                            .frame(width: 2.3, height: h)
+                    }
+                }
+                .frame(height: 14)
+            }
+        }
+    }
+
+    // MARK: - Skydive Floating Orb + Small Liquid Glass Bar Below (Default & Live Voice/Task)
+
+    private var orbWithLiquidBarView: some View {
+        let voiceOn = speech.isListening || speech.isContinuousMode || engine.isLiveVoiceStreaming
+        let showQuickActions = vm.isHoveringMiniBar || voiceOn || engine.status.isActive || engine.status == .paused
+        return VStack(spacing: 7) {
             SkydiveOrbView(
                 status: engine.status,
-                isListening: speech.isListening || engine.isLiveVoiceStreaming,
-                size: 52
+                isListening: voiceOn,
+                size: 52,
+                audioLevel: voiceOn ? engine.liveAudioLevel : 0
             )
+            .frame(width: 62, height: 62)
             .contentShape(Circle())
             .onTapGesture {
                 withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) {
@@ -497,17 +622,158 @@ struct FloatingHUDView: View {
                 }
             }
             .help("点击展开 AutoSky (⌘⇧K) · 拖拽移动位置")
+
+            HStack(spacing: 6) {
+                if voiceOn {
+                    AudioWaveformBars(
+                        level: engine.liveAudioLevel,
+                        activeColor: Color(red: 1.0, green: 0.28, blue: 0.48)
+                    )
+                } else {
+                    Circle()
+                        .fill(statusDotColor)
+                        .frame(width: 5.5, height: 5.5)
+                }
+
+                Text(miniBarLabel(voiceOn: voiceOn))
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundColor(.primary.opacity(0.88))
+                    .lineLimit(1)
+
+                if showQuickActions {
+                    Button(action: handleVoiceTap) {
+                        Image(systemName: voiceOn ? "xmark" : "mic.fill")
+                            .font(.system(size: voiceOn ? 8 : 9, weight: .bold))
+                            .foregroundColor(voiceOn ? .white : .primary.opacity(0.75))
+                            .frame(width: 18, height: 18)
+                            .background(
+                                voiceOn
+                                    ? LinearGradient(
+                                        colors: [Color(red: 1.0, green: 0.28, blue: 0.46), Color(red: 0.96, green: 0.42, blue: 0.32)],
+                                        startPoint: .topLeading,
+                                        endPoint: .bottomTrailing
+                                    )
+                                    : LinearGradient(
+                                        colors: [Color.white.opacity(0.55), Color.white.opacity(0.28)],
+                                        startPoint: .top,
+                                        endPoint: .bottom
+                                    )
+                            )
+                            .clipShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .transition(.opacity.combined(with: .scale(scale: 0.8)))
+                    .help(voiceOn ? "结束实时语音" : "开启实时语音对话")
+
+                    if vm.isHoveringMiniBar && !voiceOn {
+                        Button {
+                            withAnimation(.spring(response: 0.3, dampingFraction: 0.84)) {
+                                vm.isExpanded = true
+                            }
+                        } label: {
+                            Image(systemName: "arrow.up.left.and.arrow.down.right")
+                                .font(.system(size: 7.5, weight: .bold))
+                                .foregroundColor(.primary.opacity(0.72))
+                                .frame(width: 18, height: 18)
+                                .background(Color.white.opacity(0.42))
+                                .clipShape(Circle())
+                        }
+                        .buttonStyle(.plain)
+                        .transition(.opacity.combined(with: .scale(scale: 0.8)))
+                        .help("展开输入框")
+                    }
+
+                    if (engine.status.isActive || engine.status == .paused) && !voiceOn {
+                        Button(action: { engine.emergencyStop() }) {
+                            Image(systemName: "stop.fill")
+                                .font(.system(size: 7.5, weight: .bold))
+                                .foregroundColor(.white)
+                                .frame(width: 18, height: 18)
+                                .background(Color.red.opacity(0.9))
+                                .clipShape(Circle())
+                        }
+                        .buttonStyle(.plain)
+                        .transition(.opacity.combined(with: .scale(scale: 0.8)))
+                        .help("停止任务")
+                    }
+                }
+            }
+            .padding(.leading, 10)
+            .padding(.trailing, showQuickActions ? 5 : 10)
+            .frame(height: 26)
+            .background(
+                ZStack {
+                    Capsule().fill(.ultraThinMaterial)
+                    Capsule().fill(
+                        LinearGradient(
+                            colors: [
+                                Color.white.opacity(0.42),
+                                Color.white.opacity(0.14),
+                                Color.white.opacity(0.24)
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
+                    Capsule()
+                        .fill(
+                            LinearGradient(
+                                colors: [Color.white.opacity(0.55), Color.white.opacity(0.0)],
+                                startPoint: .top,
+                                endPoint: .center
+                            )
+                        )
+                        .padding(0.8)
+                }
+            )
+            .clipShape(Capsule())
+            .overlay(
+                Capsule()
+                    .strokeBorder(liquidGlassRim(voiceOn: voiceOn), lineWidth: 1.0)
+            )
+            .contentShape(Capsule())
+            .onTapGesture {
+                withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) {
+                    vm.isExpanded = true
+                    if engine.status.isActive {
+                        vm.showLogs = true
+                    }
+                }
+            }
         }
-        .frame(width: 64, height: 64)
+        .padding(.vertical, 4)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.clear)
+        .onHover { hovering in
+            withAnimation(.spring(response: 0.22, dampingFraction: 0.85)) {
+                vm.isHoveringMiniBar = hovering
+            }
+        }
     }
 
-    // MARK: - Expanded Sleek Capsule
+    private func miniBarLabel(voiceOn: Bool) -> String {
+        if speech.isSpeaking { return "播报中" }
+        if voiceOn {
+            return engine.isUserSpeaking ? "正在听…" : "实时语音"
+        }
+        if engine.status == .paused { return "已暂停" }
+        if engine.status.isActive {
+            return engine.stepCount > 0 ? "第 \(engine.stepCount) 步" : "执行中…"
+        }
+        return "AutoSky"
+    }
+
+    private var collapsedOrbView: some View {
+        orbWithLiquidBarView
+    }
+
+    // MARK: - Expanded Skydive Obsidian Glass Capsule
 
     private var expandedCapsuleView: some View {
-        VStack(spacing: 0) {
-            VStack(spacing: 7) {
-                HStack(spacing: 10) {
+        let micActive = speech.isListening || speech.isContinuousMode || engine.isLiveVoiceStreaming
+        return VStack(spacing: 0) {
+            VStack(spacing: 10) {
+                HStack(spacing: 11) {
                     // Mini Skydive Orb — click to collapse back into floating orb
                     Button {
                         withAnimation(.spring(response: 0.3, dampingFraction: 0.84)) {
@@ -517,45 +783,58 @@ struct FloatingHUDView: View {
                     } label: {
                         SkydiveOrbView(
                             status: engine.status,
-                            isListening: speech.isListening || engine.isLiveVoiceStreaming,
-                            size: 26
+                            isListening: micActive,
+                            size: 28
                         )
-                        .frame(width: 32, height: 32)
+                        .frame(width: 34, height: 34)
                     }
                     .buttonStyle(.plain)
                     .help("收起为悬浮球 (⌘⇧K)")
 
-                    // Clean natural language input
+                    // Crisp natural language input
                     TextField(placeholderText, text: $vm.inputText)
                         .textFieldStyle(.plain)
-                        .font(.system(size: 14, weight: .medium))
+                        .font(.system(size: 14.5, weight: .medium))
                         .foregroundColor(.primary)
                         .focused($isInputFocused)
                         .onSubmit {
                             sendInput()
                         }
 
-                    // Voice mic
+                    // Voice conversation button
                     Button(action: handleVoiceTap) {
-                        let micActive = speech.isListening || speech.isContinuousMode || engine.isLiveVoiceStreaming
-                        Image(systemName: micActive ? "waveform.circle.fill" : "mic.fill")
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundColor(micActive ? .pink : .secondary)
+                        Image(systemName: micActive ? "waveform" : "mic.fill")
+                            .font(.system(size: 13.5, weight: .semibold))
+                            .foregroundColor(micActive ? .white : .primary.opacity(0.75))
                             .frame(width: 30, height: 30)
-                            .background(micActive ? Color.pink.opacity(0.16) : Color.primary.opacity(0.06))
+                            .background(
+                                micActive
+                                    ? LinearGradient(
+                                        colors: [Color(red: 1.0, green: 0.28, blue: 0.46), Color(red: 0.96, green: 0.42, blue: 0.32)],
+                                        startPoint: .topLeading,
+                                        endPoint: .bottomTrailing
+                                    )
+                                    : LinearGradient(
+                                        colors: [Color.white.opacity(0.48), Color.white.opacity(0.22)],
+                                        startPoint: .top,
+                                        endPoint: .bottom
+                                    )
+                            )
+                            .overlay(Circle().strokeBorder(Color.white.opacity(micActive ? 0.45 : 0.65), lineWidth: 0.6))
                             .clipShape(Circle())
                     }
                     .buttonStyle(.plain)
-                    .help(engine.isLiveVoiceStreaming || speech.isContinuousMode ? "关闭随时语音对话 (⌥Space)" : "开启随时语音对话 (⌥Space)")
+                    .help(micActive ? "关闭实时语音对话" : "开启实时语音对话")
 
                     // Action controls
                     if engine.status.isActive || engine.status == .paused {
                         Button(action: { engine.togglePause() }) {
                             Image(systemName: engine.status == .paused ? "play.fill" : "pause.fill")
-                                .font(.system(size: 12, weight: .bold))
+                                .font(.system(size: 11.5, weight: .bold))
                                 .foregroundColor(.orange)
-                                .frame(width: 28, height: 28)
-                                .background(Color.orange.opacity(0.16))
+                                .frame(width: 30, height: 30)
+                                .background(Color.orange.opacity(0.18))
+                                .overlay(Circle().strokeBorder(Color.orange.opacity(0.35), lineWidth: 0.6))
                                 .clipShape(Circle())
                         }
                         .buttonStyle(.plain)
@@ -563,37 +842,57 @@ struct FloatingHUDView: View {
 
                         Button(action: { engine.emergencyStop() }) {
                             Image(systemName: "stop.fill")
-                                .font(.system(size: 11, weight: .bold))
+                                .font(.system(size: 10.5, weight: .bold))
                                 .foregroundColor(.white)
-                                .frame(width: 28, height: 28)
-                                .background(Color.red)
+                                .frame(width: 30, height: 30)
+                                .background(
+                                    LinearGradient(
+                                        colors: [Color(red: 0.98, green: 0.28, blue: 0.30), Color(red: 0.86, green: 0.16, blue: 0.24)],
+                                        startPoint: .top,
+                                        endPoint: .bottom
+                                    )
+                                )
                                 .clipShape(Circle())
                         }
                         .buttonStyle(.plain)
                         .help("停止 (⌘⇧Esc)")
                     } else {
+                        let hasInput = !vm.inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                         Button(action: sendInput) {
                             Image(systemName: "arrow.up")
-                                .font(.system(size: 12.5, weight: .bold))
-                                .foregroundColor(.white)
-                                .frame(width: 28, height: 28)
+                                .font(.system(size: 13, weight: .bold))
+                                .foregroundColor(hasInput ? .white : .primary.opacity(0.35))
+                                .frame(width: 30, height: 30)
                                 .background(
-                                    vm.inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                                    ? Color.gray.opacity(0.38)
-                                    : Color.cyan
+                                    hasInput
+                                        ? LinearGradient(
+                                            colors: [Color(red: 0.12, green: 0.72, blue: 1.0), Color(red: 0.32, green: 0.48, blue: 1.0)],
+                                            startPoint: .topLeading,
+                                            endPoint: .bottomTrailing
+                                        )
+                                        : LinearGradient(
+                                            colors: [Color.white.opacity(0.38), Color.white.opacity(0.18)],
+                                            startPoint: .top,
+                                            endPoint: .bottom
+                                        )
                                 )
+                                .overlay(Circle().strokeBorder(Color.white.opacity(hasInput ? 0.50 : 0.60), lineWidth: 0.6))
                                 .clipShape(Circle())
                         }
                         .buttonStyle(.plain)
-                        .disabled(vm.inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        .disabled(!hasInput)
                         .help("发送 (Enter)")
                     }
                 }
 
-                // Minimal bottom status bar
-                HStack(spacing: 6) {
+                // Minimal glass footer strip
+                HStack(spacing: 7) {
+                    Circle()
+                        .fill(statusDotColor)
+                        .frame(width: 5.5, height: 5.5)
+
                     Text(statusSubtitle)
-                        .font(.system(size: 11, weight: .medium))
+                        .font(.system(size: 11.5, weight: .medium))
                         .foregroundColor({
                             if case .error = engine.status { return .red }
                             return .secondary
@@ -601,50 +900,61 @@ struct FloatingHUDView: View {
                         .lineLimit(1)
                         .truncationMode(.tail)
                         .onTapGesture {
-                            if !vm.showLogs { vm.showLogs = true }
+                            if !vm.showLogs {
+                                withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
+                                    vm.showLogs = true
+                                }
+                            }
                         }
 
                     Spacer()
 
                     if liveStream.isStreaming {
                         HStack(spacing: 4) {
-                            Circle().fill(Color.red).frame(width: 5.5, height: 5.5)
+                            Circle().fill(Color.cyan).frame(width: 4.5, height: 4.5)
                             Text("LIVE")
                                 .font(.system(size: 9, weight: .bold, design: .monospaced))
-                                .foregroundColor(.red)
+                                .foregroundColor(.cyan)
                         }
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(Color.red.opacity(0.12))
+                        .padding(.horizontal, 6.5)
+                        .padding(.vertical, 2.5)
+                        .background(Color.cyan.opacity(0.14))
+                        .overlay(Capsule().strokeBorder(Color.cyan.opacity(0.35), lineWidth: 0.5))
                         .clipShape(Capsule())
                     }
 
                     Button(action: onOpenSettings) {
                         Text(activeModelLabel)
-                            .font(.system(size: 10, weight: .medium))
-                            .foregroundColor(.secondary)
+                            .font(.system(size: 10, weight: .medium, design: .monospaced))
+                            .foregroundColor(.primary.opacity(0.72))
                             .lineLimit(1)
                             .truncationMode(.middle)
-                            .frame(maxWidth: 120)
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 2.5)
-                            .background(Color.primary.opacity(0.06))
+                            .frame(maxWidth: 132)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(Color.white.opacity(0.34))
+                            .overlay(Capsule().strokeBorder(Color.white.opacity(0.60), lineWidth: 0.6))
                             .clipShape(Capsule())
                     }
                     .buttonStyle(.plain)
-                    .help("点击切换模型或设置")
+                    .help("点击打开设置")
 
-                    Button(action: { vm.showLogs.toggle() }) {
-                        HStack(spacing: 3) {
+                    Button(action: {
+                        withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
+                            vm.showLogs.toggle()
+                        }
+                    }) {
+                        HStack(spacing: 3.5) {
                             Image(systemName: vm.showLogs ? "chevron.up" : "list.bullet")
                                 .font(.system(size: 9.5, weight: .semibold))
-                            Text(engine.logs.isEmpty ? "日志" : "\(engine.stepCount) 步")
+                            Text(engine.logs.isEmpty ? "步骤" : "\(engine.stepCount) 步")
                                 .font(.system(size: 10, weight: .medium))
                         }
-                        .foregroundColor(.secondary)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 2.5)
-                        .background(Color.primary.opacity(0.06))
+                        .foregroundColor(.primary.opacity(vm.showLogs ? 0.90 : 0.72))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(Color.white.opacity(vm.showLogs ? 0.52 : 0.34))
+                        .overlay(Capsule().strokeBorder(Color.white.opacity(0.65), lineWidth: 0.6))
                         .clipShape(Capsule())
                     }
                     .buttonStyle(.plain)
@@ -652,32 +962,35 @@ struct FloatingHUDView: View {
                     Button(action: onOpenSettings) {
                         Image(systemName: "gearshape.fill")
                             .font(.system(size: 10.5))
-                            .foregroundColor(.secondary)
-                            .frame(width: 21, height: 21)
-                            .background(Color.primary.opacity(0.06))
+                            .foregroundColor(.primary.opacity(0.72))
+                            .frame(width: 22, height: 22)
+                            .background(Color.white.opacity(0.34))
+                            .overlay(Circle().strokeBorder(Color.white.opacity(0.60), lineWidth: 0.6))
                             .clipShape(Circle())
                     }
                     .buttonStyle(.plain)
                     .help("设置")
                 }
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
+            .padding(.horizontal, 15)
+            .padding(.vertical, 12)
 
-            // Expandable Plan-Act Checklist + Step Logs
+            // Expandable Plan-Act Checklist + Refined Glass Timeline Logs
             if vm.showLogs {
-                Divider().opacity(0.3)
+                Rectangle()
+                    .fill(Color.white.opacity(0.45))
+                    .frame(height: 0.6)
 
                 if !engine.planChecklist.isEmpty {
-                    VStack(alignment: .leading, spacing: 3) {
+                    VStack(alignment: .leading, spacing: 4) {
                         ForEach(Array(engine.planChecklist.enumerated()), id: \.offset) { _, item in
                             let isDone = item.hasPrefix("[x]") || item.hasPrefix("[X]") || item.hasPrefix("☑") || item.hasPrefix("✅")
-                            HStack(spacing: 6) {
+                            HStack(spacing: 7) {
                                 Image(systemName: isDone ? "checkmark.circle.fill" : "circle")
-                                    .font(.system(size: 10))
+                                    .font(.system(size: 10.5))
                                     .foregroundColor(isDone ? .green : .secondary)
                                 Text(item.replacingOccurrences(of: "[x] ", with: "").replacingOccurrences(of: "[X] ", with: "").replacingOccurrences(of: "[ ] ", with: ""))
-                                    .font(.system(size: 11, weight: isDone ? .regular : .medium))
+                                    .font(.system(size: 11.5, weight: isDone ? .regular : .medium))
                                     .foregroundColor(isDone ? .secondary : .primary)
                                     .strikethrough(isDone)
                                     .lineLimit(1)
@@ -685,11 +998,13 @@ struct FloatingHUDView: View {
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(Color.primary.opacity(0.04))
+                    .padding(.horizontal, 15)
+                    .padding(.vertical, 8)
+                    .background(Color.white.opacity(0.18))
 
-                    Divider().opacity(0.25)
+                    Rectangle()
+                        .fill(Color.white.opacity(0.40))
+                        .frame(height: 0.6)
                 }
 
                 ScrollViewReader { proxy in
@@ -699,39 +1014,67 @@ struct FloatingHUDView: View {
                                 Text("暂无记录。输入或说出你想让 AutoSky 完成的任务。")
                                     .font(.system(size: 12))
                                     .foregroundColor(.secondary)
-                                    .padding(.vertical, 16)
+                                    .padding(.vertical, 28)
                                     .frame(maxWidth: .infinity, alignment: .center)
                             } else {
                                 ForEach(engine.logs) { log in
-                                    HStack(alignment: .top, spacing: 8) {
+                                    HStack(alignment: .top, spacing: 10) {
                                         Circle()
                                             .fill(logColor(for: log.kind))
-                                            .frame(width: 6, height: 6)
+                                            .frame(width: 6.5, height: 6.5)
                                             .padding(.top, 5)
-                                        VStack(alignment: .leading, spacing: 2) {
+                                        VStack(alignment: .leading, spacing: 2.5) {
                                             Text(log.title)
-                                                .font(.system(size: 11.5, weight: .semibold))
+                                                .font(.system(size: 12, weight: .semibold))
                                                 .foregroundColor(.primary)
-                                            Text(log.detail)
-                                                .font(.system(size: 11))
-                                                .foregroundColor(.secondary)
-                                                .fixedSize(horizontal: false, vertical: true)
-                                                .textSelection(.enabled)
+                                            if !log.detail.isEmpty {
+                                                Text(log.detail)
+                                                    .font(.system(size: 11))
+                                                    .foregroundColor(.secondary)
+                                                    .fixedSize(horizontal: false, vertical: true)
+                                                    .textSelection(.enabled)
+                                            }
                                         }
-                                        Spacer()
+                                        Spacer(minLength: 0)
                                     }
                                     .padding(.horizontal, 12)
-                                    .padding(.vertical, 4)
+                                    .padding(.vertical, 7)
+                                    .background(
+                                        ZStack {
+                                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                                .fill(Color.white.opacity(0.26))
+                                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                                .fill(
+                                                    LinearGradient(
+                                                        colors: [Color.white.opacity(0.25), Color.clear],
+                                                        startPoint: .top,
+                                                        endPoint: .center
+                                                    )
+                                                )
+                                        }
+                                    )
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                            .strokeBorder(
+                                                LinearGradient(
+                                                    colors: [Color.white.opacity(0.70), Color.white.opacity(0.20)],
+                                                    startPoint: .topLeading,
+                                                    endPoint: .bottomTrailing
+                                                ),
+                                                lineWidth: 0.65
+                                            )
+                                    )
+                                    .padding(.horizontal, 11)
                                     .id(log.id)
                                 }
                             }
                         }
-                        .padding(.vertical, 8)
+                        .padding(.vertical, 10)
                     }
-                    .frame(height: 216)
+                    .frame(height: 230)
                     .onChange(of: engine.logs.count) { _, _ in
                         if let lastId = engine.logs.last?.id {
-                            withAnimation {
+                            withAnimation(.easeOut(duration: 0.2)) {
                                 proxy.scrollTo(lastId, anchor: .bottom)
                             }
                         }
@@ -739,14 +1082,35 @@ struct FloatingHUDView: View {
                 }
             }
         }
-        .background(.ultraThinMaterial)
-        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .strokeBorder(
-                    engine.status.isActive ? Color.cyan.opacity(0.55) : Color.white.opacity(0.24),
-                    lineWidth: 1.1
+        .background(
+            ZStack {
+                RoundedRectangle(cornerRadius: 26, style: .continuous).fill(.ultraThinMaterial)
+                RoundedRectangle(cornerRadius: 26, style: .continuous).fill(
+                    LinearGradient(
+                        colors: [
+                            Color.white.opacity(0.32),
+                            Color.white.opacity(0.08),
+                            Color.white.opacity(0.18)
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
                 )
+                RoundedRectangle(cornerRadius: 26, style: .continuous)
+                    .fill(
+                        LinearGradient(
+                            colors: [Color.white.opacity(0.40), Color.white.opacity(0.0)],
+                            startPoint: .top,
+                            endPoint: UnitPoint(x: 0.5, y: 0.34)
+                        )
+                    )
+                    .padding(1)
+            }
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 26, style: .continuous)
+                .strokeBorder(liquidGlassRim(voiceOn: micActive), lineWidth: 1.1)
         )
         .padding(4)
         .background(Color.clear)
@@ -757,21 +1121,25 @@ struct FloatingHUDView: View {
         }
     }
 
+    private var statusDotColor: Color {
+        if engine.isLiveVoiceStreaming || speech.isListening { return Color(red: 1.0, green: 0.35, blue: 0.52) }
+        switch engine.status {
+        case .idle: return .mint
+        case .capturing, .thinking, .acting: return .cyan
+        case .paused: return .orange
+        case .waitingUser: return .yellow
+        case .error: return .red
+        }
+    }
+
     // MARK: - Helpers
 
     private var activeModelLabel: String {
-        switch config.engineMode {
-        case .dualVision: return "Pi · SSE 双模"
-        case .httpResponses:
-            let m = config.httpModel.trimmingCharacters(in: .whitespacesAndNewlines)
-            return m.isEmpty ? "API 模型" : m
-        case .chatgptPlan:
-            let m = config.codexModel.trimmingCharacters(in: .whitespacesAndNewlines)
-            return m.isEmpty ? "ChatGPT 订阅" : m
-        case .omniRealtime:
-            let m = config.realtimeModel.trimmingCharacters(in: .whitespacesAndNewlines)
-            return m.isEmpty ? "Realtime" : m
+        if engine.isLiveVoiceStreaming {
+            return "实时语音"
         }
+        let m = config.httpModel.trimmingCharacters(in: .whitespacesAndNewlines)
+        return m.isEmpty ? "AutoSky" : m
     }
 
     private var placeholderText: String {
@@ -819,18 +1187,7 @@ struct FloatingHUDView: View {
     }
 
     private func handleVoiceTap() {
-        if config.engineMode != .omniRealtime {
-            SpeechService.shared.toggleContinuousConversation { finalText in
-                vm.inputText = ""
-                engine.submitInstruction(finalText)
-            }
-            if SpeechService.shared.isContinuousMode && !vm.showLogs {
-                withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
-                    vm.isExpanded = false
-                }
-            }
-            return
-        }
+        // Clicking the voice/chat button always toggles the full-duplex Realtime voice session.
         engine.toggleLiveVoiceSession()
     }
 

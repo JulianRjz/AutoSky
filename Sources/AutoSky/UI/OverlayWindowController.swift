@@ -52,39 +52,44 @@ struct ScreenOverlayView: View {
         GeometryReader { geo in
             ZStack(alignment: .topLeading) {
                 if state.isSessionActive {
-                    // Subtle glowing ambient frame around the display
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    // Ultra-refined Skydive-style breathing aurora hairline around the active display
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
                         .strokeBorder(
                             LinearGradient(
                                 colors: [
-                                    Color.cyan.opacity(anim.glowPhase ? 0.78 : 0.35),
-                                    Color.blue.opacity(anim.glowPhase ? 0.65 : 0.28),
-                                    Color.indigo.opacity(anim.glowPhase ? 0.75 : 0.32)
+                                    Color.cyan.opacity(anim.glowPhase ? 0.62 : 0.24),
+                                    Color(red: 0.42, green: 0.56, blue: 1.0).opacity(anim.glowPhase ? 0.48 : 0.18),
+                                    Color.mint.opacity(anim.glowPhase ? 0.52 : 0.20)
                                 ],
                                 startPoint: .topLeading,
                                 endPoint: .bottomTrailing
                             ),
-                            lineWidth: anim.glowPhase ? 4.5 : 2.5
+                            lineWidth: anim.glowPhase ? 2.6 : 1.6
                         )
-                        .shadow(color: Color.cyan.opacity(0.45), radius: 14)
                         .ignoresSafeArea()
                         .onAppear {
-                            withAnimation(.easeInOut(duration: 1.6).repeatForever(autoreverses: true)) {
+                            withAnimation(.easeInOut(duration: 1.8).repeatForever(autoreverses: true)) {
                                 anim.glowPhase = true
                             }
                         }
                 }
 
-                // Active visual annotation (highlight box + target reticle + drag line + label)
+                // Active visual annotation (liquid glass highlight box + concentric click ripple + callout pill)
                 if let annotation = state.activeAnnotation {
                     if let rect = annotation.rect {
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .fill(Color.cyan.opacity(0.12))
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(Color.cyan.opacity(0.08))
                             .overlay(
-                                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                    .stroke(Color.cyan, lineWidth: 2.5)
+                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .strokeBorder(
+                                        LinearGradient(
+                                            colors: [Color.white.opacity(0.75), Color.cyan.opacity(0.85)],
+                                            startPoint: .topLeading,
+                                            endPoint: .bottomTrailing
+                                        ),
+                                        lineWidth: 1.6
+                                    )
                             )
-                            .shadow(color: Color.cyan.opacity(0.55), radius: 10)
                             .frame(width: rect.width, height: rect.height)
                             .position(x: rect.midX, y: rect.midY)
                     }
@@ -95,53 +100,90 @@ struct ScreenOverlayView: View {
                             path.addLine(to: end)
                         }
                         .stroke(
-                            Color.cyan,
-                            style: StrokeStyle(lineWidth: 2.5, lineCap: .round, dash: [6, 5])
+                            LinearGradient(
+                                colors: [Color.cyan.opacity(0.35), Color.cyan.opacity(0.9)],
+                                startPoint: .leading,
+                                endPoint: .trailing
+                            ),
+                            style: StrokeStyle(lineWidth: 2.0, lineCap: .round, dash: [5, 5])
                         )
                     }
 
                     if let pt = annotation.point {
                         ZStack {
+                            // Outer soft liquid water ripple
                             Circle()
-                                .stroke(Color.cyan.opacity(0.8), lineWidth: 2.5)
-                                .frame(width: 44, height: 44)
-                                .scaleEffect(anim.pulseScale)
-                                .opacity(Double(1.8 - anim.pulseScale))
+                                .stroke(Color.cyan.opacity(0.55), lineWidth: 1.8)
+                                .frame(width: 56, height: 56)
+                                .scaleEffect(anim.pulseScale * 1.12)
+                                .opacity(max(0, Double(1.85 - anim.pulseScale * 1.1)))
 
+                            // Inner crisp ripple ring
                             Circle()
-                                .fill(Color.cyan)
-                                .frame(width: 11, height: 11)
-                                .overlay(
-                                    Circle().stroke(Color.white, lineWidth: 2)
+                                .stroke(Color.white.opacity(0.82), lineWidth: 1.4)
+                                .frame(width: 34, height: 34)
+                                .scaleEffect(anim.pulseScale)
+                                .opacity(max(0, Double(1.75 - anim.pulseScale)))
+
+                            // Luminous tap droplet
+                            Circle()
+                                .fill(
+                                    RadialGradient(
+                                        colors: [.white, Color.cyan],
+                                        center: .topLeading,
+                                        startRadius: 1,
+                                        endRadius: 8
+                                    )
                                 )
-                                .shadow(color: .cyan, radius: 8)
+                                .frame(width: 10, height: 10)
+                                .overlay(Circle().stroke(Color.white.opacity(0.9), lineWidth: 1.2))
                         }
                         .position(x: pt.x, y: pt.y)
                         .id(state.pulseCounter)
                         .onAppear {
-                            anim.pulseScale = 0.5
-                            withAnimation(.easeOut(duration: 0.75).repeatForever(autoreverses: false)) {
+                            anim.pulseScale = 0.45
+                            withAnimation(.easeOut(duration: 0.72).repeatForever(autoreverses: false)) {
                                 anim.pulseScale = 1.65
                             }
                         }
                     }
 
-                    // Callout badge near target
+                    // Liquid Glass floating callout pill near target
                     if let anchor = labelAnchor(for: annotation, in: geo.size) {
-                        Text(annotation.label)
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundColor(.white)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 5)
-                            .background(
-                                Capsule()
-                                    .fill(Color.black.opacity(0.84))
-                                    .overlay(
-                                        Capsule().stroke(Color.cyan.opacity(0.8), lineWidth: 1.2)
+                        HStack(spacing: 5) {
+                            Circle()
+                                .fill(Color.cyan)
+                                .frame(width: 5.5, height: 5.5)
+                            Text(annotation.label)
+                                .font(.system(size: 11.5, weight: .semibold))
+                                .foregroundColor(.primary.opacity(0.92))
+                        }
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 5.5)
+                        .background(
+                            ZStack {
+                                Capsule().fill(.ultraThinMaterial)
+                                Capsule().fill(
+                                    LinearGradient(
+                                        colors: [Color.white.opacity(0.45), Color.white.opacity(0.16)],
+                                        startPoint: .top,
+                                        endPoint: .bottom
                                     )
-                            )
-                            .shadow(color: .black.opacity(0.45), radius: 8, y: 3)
-                            .position(x: anchor.x, y: anchor.y)
+                                )
+                            }
+                        )
+                        .overlay(
+                            Capsule()
+                                .strokeBorder(
+                                    LinearGradient(
+                                        colors: [Color.white.opacity(0.82), Color.cyan.opacity(0.42)],
+                                        startPoint: .topLeading,
+                                        endPoint: .bottomTrailing
+                                    ),
+                                    lineWidth: 0.9
+                                )
+                        )
+                        .position(x: anchor.x, y: anchor.y)
                     }
                 }
             }
