@@ -173,7 +173,7 @@ final class SkydiveAgentEngine: ObservableObject {
         isPausedFlag = false
         isLiveVoiceStreaming = true
         isUserSpeaking = false
-        appendLog(kind: .system, title: "开启全双工语音流", detail: "麦克风 16kHz PCM + 桌面视频流已启动，请直接开口下达指令")
+        appendLog(kind: .system, title: "已开启实时语音", detail: "请直接开口说话")
         OverlayState.shared.isSessionActive = AppConfig.shared.showOverlayAnnotations
         OverlayState.shared.statusBanner = "🎙️ 正在连接全双工语音视频流..."
         runTask?.cancel()
@@ -281,7 +281,7 @@ final class SkydiveAgentEngine: ObservableObject {
         previousAction = ""
         repeats = 0
         routeLabel = "Pi · SSE"
-        beginWait("Pi 理解指令")
+        beginWait("正在理解…")
         scheduleRun { [weak self] in
             await self?.runPiHarness("继续之前的任务，先根据最新画面确认实际进度。")
         }
@@ -302,8 +302,8 @@ final class SkydiveAgentEngine: ObservableObject {
         stepCount = 0
         routeLabel = isLiveVoiceStreaming ? "Realtime · Pi" : "Pi · DeepSeek ×4"
         status = .thinking
-        appendLog(kind: .user, title: isLiveVoiceStreaming ? "🎙️ 语音指令" : "Pi 对话", detail: text)
-        beginWait("Pi 理解指令")
+        appendLog(kind: .user, title: isLiveVoiceStreaming ? "语音指令" : "你的指令", detail: text)
+        beginWait("正在理解…")
         scheduleRun { [weak self] in await self?.runPiHarness(text) }
     }
 
@@ -342,9 +342,7 @@ final class SkydiveAgentEngine: ObservableObject {
                 try Task.checkCancellation()
                 switch event.type {
                 case "model_timing":
-                    if let ms = event.ms {
-                        appendLog(kind: .thinking, title: "Pi · \(ms) ms", detail: "对话与任务调度")
-                    }
+                    break
                 case "tool_request":
                     guard let callID = event.callID, let goal = event.goal, !goal.isEmpty else {
                         throw VisionFailure("Pi 返回了无效的桌面任务")
@@ -354,7 +352,7 @@ final class SkydiveAgentEngine: ObservableObject {
                     // Pi owns conversation history. The native controller keeps
                     // only evidence from this particular delegated operation.
                     historySummaries = []
-                    appendLog(kind: .system, title: "Pi 委派实时桌面任务", detail: goal)
+                    appendLog(kind: .system, title: "开始操作电脑", detail: goal)
                     desktopToolActive = true
                     status = .capturing
                     if !PermissionsManager.shared.hasScreenRecordingPermission {
@@ -371,16 +369,16 @@ final class SkydiveAgentEngine: ObservableObject {
                     // when an interruption ends the current operation.
                     try client.returnToolResult(turnID: turnID, callID: callID, outcome: result)
                     try Task.checkCancellation()
-                    appendLog(kind: .system, title: "桌面工具回执", detail: result.message)
+                    appendLog(kind: .system, title: "操作完成", detail: result.message)
                     status = .thinking
-                    beginWait("Pi 根据执行回执回复")
+                    beginWait("正在整理回复…")
                 case "complete":
                     endWait()
                     let reply = event.text ?? event.outcome?.message ?? "已处理"
                     if event.outcome?.status == .needsUser {
                         lastAssistantMessage = reply
                         status = .waitingUser(reply)
-                        appendLog(kind: .system, title: "Pi 等待回复", detail: reply)
+                        appendLog(kind: .system, title: "需要你确认", detail: reply)
                         OverlayState.shared.clearAnnotation()
                         if isLiveVoiceStreaming, AppConfig.shared.speakResponses {
                             omniRealtimeClient?.speakText(reply)
@@ -388,7 +386,7 @@ final class SkydiveAgentEngine: ObservableObject {
                     } else if event.outcome?.status == .blocked {
                         lastAssistantMessage = reply
                         status = .paused
-                        appendLog(kind: .system, title: "Pi 任务受阻", detail: reply)
+                        appendLog(kind: .system, title: "遇到问题", detail: reply)
                         OverlayState.shared.clearAnnotation()
                         if isLiveVoiceStreaming, AppConfig.shared.speakResponses {
                             omniRealtimeClient?.speakText(reply)
@@ -434,6 +432,8 @@ final class SkydiveAgentEngine: ObservableObject {
         var executedSummaries: [String] = []
         var hitRepeatGuard = false
         var clickedNonInputInBatch = false
+        var annotateCount = 0
+        var executedNonAnnotateCount = 0
         var lastActionType: ActionType = .click
         var lastWaitDuration: Double? = nil
     }
@@ -462,6 +462,11 @@ final class SkydiveAgentEngine: ObservableObject {
             let sec = max(0.15, min(3.0, decision.duration ?? 0.4))
             try? await Task.sleep(nanoseconds: UInt64(sec * 1_000_000_000))
         default:
+            if decision.action == .annotate {
+                state.annotateCount += 1
+            } else {
+                state.executedNonAnnotateCount += 1
+            }
             if decision.action == .click {
                 if let eid = decision.elementId,
                    let node = AccessibilityTreeService.shared.element(forId: eid),
@@ -471,7 +476,7 @@ final class SkydiveAgentEngine: ObservableObject {
             }
             historySummaries.append(decision.shortSummary)
             await previewAndExecute(decision, screenSize: lastKnownScreenSize, screenOrigin: activeDisplayOrigin)
-            let settleMs: UInt64 = (decision.action == .openApp || decision.action == .openURL) ? 450 : 150
+            let settleMs: UInt64 = (decision.action == .openApp || decision.action == .openURL) ? 350 : 60
             try? await Task.sleep(nanoseconds: settleMs * 1_000_000)
         }
     }
@@ -607,6 +612,17 @@ final class SkydiveAgentEngine: ObservableObject {
                     framePixelSize = CGSize(width: shot.imageWidth, height: shot.imageHeight)
                     activeDisplayOrigin = shot.windowOrigin
                     lastKnownScreenSize = shot.screenSize
+                } else if let refreshed = await ScreenCaptureService.shared.targetWindowBounds(for: frontPID, forceRefresh: true),
+                          let retryShot = try? await ScreenCaptureService.shared.captureWindow(
+                              refreshed.window,
+                              maxDimension: max(1440, captureMaxDim),
+                              jpegQuality: max(0.76, captureQuality),
+                              drawOverlays: config.useAccessibilityTree
+                          ) {
+                    frameBase64 = retryShot.base64JPEG
+                    framePixelSize = CGSize(width: retryShot.imageWidth, height: retryShot.imageHeight)
+                    activeDisplayOrigin = retryShot.windowOrigin
+                    lastKnownScreenSize = retryShot.screenSize
                 } else if let fallbackShot = try? await ScreenCaptureService.shared.captureMainDisplay(
                     maxDimension: captureMaxDim,
                     jpegQuality: captureQuality,
@@ -703,7 +719,7 @@ final class SkydiveAgentEngine: ObservableObject {
             status = .thinking
             let bannerPrefix = isChatGPTPlan ? "ChatGPT Plan (\(model))" : "Responses SSE (\(model))"
             OverlayState.shared.statusBanner = "\(bannerPrefix) · 流式规划中..."
-            beginWait("等待 \(model) 响应", timeoutSeconds: isChatGPTPlan ? 45 : 25)
+            beginWait("正在思考下一步…", timeoutSeconds: isChatGPTPlan ? 45 : 25)
 
             let roundState = HTTPRoundState()
 
@@ -761,17 +777,12 @@ final class SkydiveAgentEngine: ObservableObject {
                 }
 
                 let thought = (result.plan.thought?.isEmpty == false ? result.plan.thought! : result.plan.actions.first?.thought) ?? ""
-                let memTag = result.usedPreviousID ? " · 记忆命中" : ""
-                let dualTag = (!isChatGPTPlan && config.planningEffort == .adaptive)
-                    ? (effectiveEffort == .none ? " · ⚡快" : " · 🧠慢")
-                    : ""
-                let modePrefix = isChatGPTPlan ? "Codex" : "SSE"
                 let summaryText = roundState.executedSummaries.isEmpty
-                    ? "无可执行动作"
+                    ? "查看当前画面"
                     : roundState.executedSummaries.joined(separator: " → ")
                 appendLog(
                     kind: .action,
-                    title: "\(modePrefix) \(model) (首动作 \(result.firstActionMs)ms\(dualTag)\(memTag)) · \(summaryText)",
+                    title: summaryText,
                     detail: thought
                 )
             } catch {
@@ -781,7 +792,7 @@ final class SkydiveAgentEngine: ObservableObject {
                 if !isDelegated {
                     status = .error(msg)
                     OverlayState.shared.resetAll()
-                    appendLog(kind: .error, title: isChatGPTPlan ? "ChatGPT 订阅调用失败" : "Responses 调用失败", detail: msg)
+                    appendLog(kind: .error, title: "连接失败", detail: msg)
                 }
                 return makeOutcome(.blocked, msg)
             }
@@ -792,6 +803,12 @@ final class SkydiveAgentEngine: ObservableObject {
                 let msg = "检测到重复无效动作，已自动暂停"
                 if !isDelegated { pauseExecution(reason: msg) }
                 return makeOutcome(.blocked, msg)
+            }
+
+            // Annotate-only batches draw directly onto the excluded overlay layer;
+            // finish immediately instead of re-observing and triggering spurious screenshots/Finder checks.
+            if roundState.annotateCount > 0 && roundState.executedNonAnnotateCount == 0 && roundState.terminalReply == nil {
+                roundState.terminalReply = "已在屏幕上帮你画出来了"
             }
 
             if let reply = roundState.terminalReply {
@@ -812,7 +829,7 @@ final class SkydiveAgentEngine: ObservableObject {
                     status = .idle
                     OverlayState.shared.resetAll()
                     appendLog(kind: .done, title: "任务完成", detail: reply)
-                    if config.speakResponses || SpeechService.shared.isContinuousMode {
+                    if SpeechService.shared.isContinuousMode {
                         SpeechService.shared.speak(reply)
                     }
                 }
@@ -900,7 +917,7 @@ final class SkydiveAgentEngine: ObservableObject {
                     self.isLiveVoiceStreaming = true
                     self.status = .capturing
                     OverlayState.shared.statusBanner = "实时语音已就绪 · 请直接说话..."
-                    self.appendLog(kind: .system, title: "Realtime 语音已就绪", detail: "纯语音文字互转已开启，识别后直连 Pi · DeepSeek ×4 执行")
+                    self.appendLog(kind: .system, title: "实时语音已就绪", detail: "请直接说话")
                 } catch {
                     let msg = error.localizedDescription
                     self.status = .error(msg)
@@ -1114,7 +1131,11 @@ final class SkydiveAgentEngine: ObservableObject {
 
     private func finishRealtime(_ message: String) {
         lastAssistantMessage = message
-        appendLog(kind: .done, title: routeLabel + " 回复", detail: message)
+        appendLog(kind: .done, title: "已完成", detail: message)
+        if AppConfig.shared.showOverlayAnnotations {
+            OverlayWindowController.shared.ensureWindow()
+            OverlayState.shared.showDoodleReply(message)
+        }
         currentGoal = ""
         if isLiveVoiceStreaming, let client = omniRealtimeClient {
             status = .capturing
@@ -1126,10 +1147,10 @@ final class SkydiveAgentEngine: ObservableObject {
             status = .capturing
             OverlayState.shared.statusBanner = message
         } else {
-            if AppConfig.shared.speakResponses { SpeechService.shared.speak(message) }
+            // Typed input stays silent; only live voice sessions speak replies aloud.
             status = .idle
             teardownLiveTransport()
-            OverlayState.shared.resetAll()
+            OverlayState.shared.endSessionKeepingDoodles()
         }
     }
 
@@ -1486,20 +1507,42 @@ final class SkydiveAgentEngine: ObservableObject {
     private func previewAndExecute(_ decision: AgentDecision, screenSize: CGSize, tracked: Bool = false,
                                    screenOrigin: CGPoint = .zero) async {
         let config = AppConfig.shared
-        let targetPoint = decision.targetScreenPoint(screenSize: screenSize, pixelImageSize: activePixelImageSize)
+        let targetPoint = decision.targetScreenPoint(screenSize: screenSize, screenOrigin: screenOrigin, pixelImageSize: activePixelImageSize)
         let endPoint = decision.endScreenPoint(screenSize: screenSize, pixelImageSize: activePixelImageSize)
-        let highlightRect = decision.resolvedScreenRect(screenSize: screenSize)
+        let highlightRect = decision.resolvedScreenRect(screenSize: screenSize, screenOrigin: screenOrigin)
 
         status = .acting(decision.shortSummary)
-        if config.showOverlayAnnotations && screenOrigin == .zero {
+        if config.showOverlayAnnotations {
+            let globalPt = targetPoint.map { CGPoint(x: $0.x + screenOrigin.x, y: $0.y + screenOrigin.y) }
+            let globalEnd = endPoint.map { CGPoint(x: $0.x + screenOrigin.x, y: $0.y + screenOrigin.y) }
+            let globalRect = highlightRect.map { $0.offsetBy(dx: screenOrigin.x, dy: screenOrigin.y) }
+            OverlayWindowController.shared.ensureWindow(forGlobalPoint: globalPt ?? (globalRect.map { CGPoint(x: $0.midX, y: $0.midY) }))
+            let overlayOrigin = OverlayWindowController.shared.currentQuartzOrigin
+            let localPt = globalPt.map { CGPoint(x: $0.x - overlayOrigin.x, y: $0.y - overlayOrigin.y) }
+            let localEnd = globalEnd.map { CGPoint(x: $0.x - overlayOrigin.x, y: $0.y - overlayOrigin.y) }
+            let localRect = globalRect.map { $0.offsetBy(dx: -overlayOrigin.x, dy: -overlayOrigin.y) }
             OverlayState.shared.isSessionActive = true
-            OverlayState.shared.showAction(
-                point: targetPoint,
-                endPoint: endPoint,
-                rect: highlightRect,
-                label: decision.shortSummary,
-                actionType: decision.action
-            )
+            if decision.action == .annotate {
+                OverlayState.shared.addAnnotation(
+                    point: localPt,
+                    rect: localRect,
+                    label: decision.label ?? decision.message ?? decision.shortSummary
+                )
+            } else {
+                if [.scroll, .openApp, .closeApp].contains(decision.action) {
+                    OverlayState.shared.clearAnnotations()
+                }
+                if [.openApp, .closeApp].contains(decision.action) {
+                    ScreenCaptureService.shared.invalidateWindowCache()
+                }
+                OverlayState.shared.showAction(
+                    point: localPt,
+                    endPoint: localEnd,
+                    rect: localRect,
+                    label: decision.shortSummary,
+                    actionType: decision.action
+                )
+            }
             if !tracked && !config.fastMode {
                 try? await Task.sleep(nanoseconds: 140_000_000)
             }
@@ -1640,7 +1683,7 @@ final class SkydiveAgentEngine: ObservableObject {
                 await closeNativeApp(named: appName)
             }
         case .annotate:
-            try? await Task.sleep(nanoseconds: 800_000_000)
+            try? await Task.sleep(nanoseconds: 180_000_000)
         case .wait, .done, .askUser:
             break
         }
@@ -1687,6 +1730,12 @@ final class SkydiveAgentEngine: ObservableObject {
 
     private func resolveInstalledAppURL(named rawName: String) -> URL? {
         let query = normalizedAppQuery(rawName)
+        let lower = query.lowercased()
+        if lower == "finder" || rawName.trimmingCharacters(in: .whitespacesAndNewlines) == "访达" {
+            if let finderURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.finder") {
+                return finderURL
+            }
+        }
         let apps = InstalledAppCatalog.load()
         if let exact = InstalledAppCatalog.exact(query, in: apps)
             ?? InstalledAppCatalog.exact(rawName, in: apps) { return exact.url }

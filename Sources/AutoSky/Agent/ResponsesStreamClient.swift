@@ -89,9 +89,10 @@ final class ResponsesStreamClient {
         \(planRule)
         6. 只有真正涉及支付、删除、输入密码或外发重要不可撤回消息时才 ask_user 征求确认；**绝不要反问用户「要点击哪个控件」**。
         7. 必须亲眼在最新画面中确认目标已完成才能返回 done(message)；若用户只是提问或闲聊，直接返回 done(message)。
-        8. 滚动页面用 scroll(x:\(imageWidth/2),y:\(imageHeight/2),direction:"down"|"up",delta_y:负下正上)。
+        8. **桌面手绘涂鸦标注（annotate）**：当用户说「圈出来」「圈一个框」「框出来」「标出来」「在哪里」「怎么操作」「指给我看」「画给我看」时，**必须调用 `annotate`**（不要只回文字 done！）。直接在画面上用**手绘涂鸦笔迹 + 弯曲箭头 + 便利贴文字**画在目标位置 `(x, y)` 上（不依赖控件，网页/图片/画布都能画），可一次返回多个 `annotate`（如 `{"action":"annotate","x":640,"y":300,"label":"1. 搜索框"}`）。画完 `annotate` 后**不要截图保存（cmd+shift+3）、不要打开 Finder 检查文件**，直接结束即可。
+        9. 滚动页面用 scroll(x:\(imageWidth/2),y:\(imageHeight/2),direction:"down"|"up",delta_y:负下正上)。
 
-        可用 action：open_app(text), close_app(text), open_url(text), click(x,y或id), double_click(x,y或id), triple_click(x,y或id), right_click(x,y或id), middle_click(x,y或id), move(x,y), drag(x,y,end_x,end_y), type(text,可选x,y或id), hotkey(keys数组), scroll(x,y,direction:"down"|"up",delta_y), wait(duration), annotate(x,y,label), ask_user(message), done(message)。
+        可用 action：open_app(text), close_app(text), open_url(text), click(x,y或id), double_click(x,y或id), triple_click(x,y或id), right_click(x,y或id), middle_click(x,y或id), move(x,y), drag(x,y,end_x,end_y), type(text,可选x,y或id), hotkey(keys数组), scroll(x,y,direction:"down"|"up",delta_y), wait(duration), annotate(id或x,y,label), ask_user(message), done(message)。
         """
     }
 
@@ -109,7 +110,7 @@ final class ResponsesStreamClient {
         3. 网页搜索或访问网站优先直接用 open_url（如 https://www.google.com/search?q=关键词）；打开或关闭本地应用直接用 open_app / close_app（如 Safari、Firefox、Google Chrome、微信、访达），不要用 Spotlight 敲字，也不要反复按 Cmd+Q。
         4. 发消息/搜索联系人时，先确认点中了输入框（Input）再输入文字；点击普通按钮或切换页面后先停下看下一帧新画面，不要盲打字。
         5. 只有真正涉及支付、删除、输入密码或外发重要不可撤回消息时才 ask_user 征求确认；**绝不要反问用户「要点击哪个控件」**，请结合画面和编号列表自行判断并操作。
-        6. 必须亲眼在最新画面中确认目标已完成才能返回 done(message)；若用户只是提问或闲聊，直接返回 done(message) 给出简洁中文回答；若用户问“xx在哪里”，用 annotate(id 或 x,y, label) 圈出来。
+        6. 必须亲眼在最新画面中确认目标已完成才能返回 done(message)；若用户只是提问或闲聊，直接返回 done(message) 给出简洁中文回答；若用户问“xx在哪里 / 怎么操作 / 给我标出来”，可一次返回多个 annotate(id 或 x,y, label)，系统会在屏幕上同时显示带编号的液态玻璃便签、高亮框与指示箭头（会自动避开按钮并定时消失）。
         7. 滚动页面查看下方/上方内容时：用 scroll(x:500,y:500,direction:"down",delta_y:-10) 向下滚（看下面更多内容），用 scroll(x:500,y:500,direction:"up",delta_y:10) 向上滚（回到上方内容）。记住：delta_y 为负 = 向下滚，正 = 向上滚。
         8. 玩网格类游戏（如贪吃蛇）时：先看清蛇头 (col,row)、苹果 (col,row)、当前朝向与蛇身位置，禁止 180° 反向撞自己，避开墙壁和蛇身；可直接用 hotkey(["right","right","down"]) 一次连发多步方向键直达苹果，吃完一个后继续玩不要提前 done，除非达到用户指定分数或 Game Over。
 

@@ -6,6 +6,7 @@ final class FloatingHUDViewModel: ObservableObject {
     @Published var isExpanded: Bool = false
     @Published var showLogs: Bool = false
     @Published var isHoveringMiniBar: Bool = false
+    @Published var showEffortPicker: Bool = false
 
     func targetSize(isLiveActive: Bool) -> CGSize {
         if isExpanded {
@@ -912,8 +913,8 @@ struct FloatingHUDView: View {
                     if liveStream.isStreaming {
                         HStack(spacing: 4) {
                             Circle().fill(Color.cyan).frame(width: 4.5, height: 4.5)
-                            Text("LIVE")
-                                .font(.system(size: 9, weight: .bold, design: .monospaced))
+                            Text("运行中")
+                                .font(.system(size: 9.5, weight: .semibold))
                                 .foregroundColor(.cyan)
                         }
                         .padding(.horizontal, 6.5)
@@ -923,21 +924,78 @@ struct FloatingHUDView: View {
                         .clipShape(Capsule())
                     }
 
-                    Button(action: onOpenSettings) {
-                        Text(activeModelLabel)
-                            .font(.system(size: 10, weight: .medium, design: .monospaced))
-                            .foregroundColor(.primary.opacity(0.72))
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                            .frame(maxWidth: 132)
-                            .padding(.horizontal, 8)
+                    if engine.isLiveVoiceStreaming {
+                        Text("实时语音")
+                            .font(.system(size: 10, weight: .semibold, design: .rounded))
+                            .foregroundColor(Color(red: 1.0, green: 0.30, blue: 0.48))
+                            .padding(.horizontal, 9)
                             .padding(.vertical, 3)
-                            .background(Color.white.opacity(0.34))
-                            .overlay(Capsule().strokeBorder(Color.white.opacity(0.60), lineWidth: 0.6))
+                            .background(Color.pink.opacity(0.14))
+                            .overlay(Capsule().strokeBorder(Color.pink.opacity(0.35), lineWidth: 0.6))
                             .clipShape(Capsule())
+                    } else if vm.showEffortPicker {
+                        HStack(spacing: 3) {
+                            ForEach([
+                                (PlanningEffort.none, "极速", Color(red: 1.00, green: 0.46, blue: 0.24)),
+                                (PlanningEffort.adaptive, "智能", Color(red: 0.08, green: 0.72, blue: 1.00)),
+                                (PlanningEffort.low, "标准", Color(red: 0.14, green: 0.78, blue: 0.56)),
+                                (PlanningEffort.medium, "深度", Color(red: 0.58, green: 0.42, blue: 1.00))
+                            ], id: \.0) { effort, title, tint in
+                                let selected = (config.planningEffort == effort)
+                                Button {
+                                    withAnimation(.spring(response: 0.26, dampingFraction: 0.80)) {
+                                        config.planningEffort = effort
+                                        vm.showEffortPicker = false
+                                    }
+                                } label: {
+                                    Text(title)
+                                        .font(.system(size: 10, weight: selected ? .heavy : .semibold, design: .rounded))
+                                        .foregroundColor(selected ? .white : .primary.opacity(0.75))
+                                        .padding(.horizontal, 7.5)
+                                        .padding(.vertical, 3)
+                                        .background(
+                                            selected
+                                                ? Capsule().fill(tint)
+                                                : Capsule().fill(Color.clear)
+                                        )
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(2.5)
+                        .background(
+                            Capsule()
+                                .fill(Color(red: 1.0, green: 0.99, blue: 0.94).opacity(0.72))
+                        )
+                        .overlay(
+                            Capsule()
+                                .strokeBorder(Color.cyan.opacity(0.55), lineWidth: 1.2)
+                        )
+                        .transition(.scale(scale: 0.88).combined(with: .opacity))
+                    } else {
+                        Button {
+                            withAnimation(.spring(response: 0.26, dampingFraction: 0.80)) {
+                                vm.showEffortPicker = true
+                            }
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: "scribble.variable")
+                                    .font(.system(size: 8.5, weight: .bold))
+                                    .foregroundColor(.cyan)
+                                Text(activeModelLabel)
+                                    .font(.system(size: 10, weight: .bold, design: .rounded))
+                            }
+                            .foregroundColor(.primary.opacity(0.82))
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 3)
+                            .background(Color.white.opacity(0.42))
+                            .overlay(Capsule().strokeBorder(Color.white.opacity(0.75), lineWidth: 0.8))
+                            .clipShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .transition(.scale(scale: 0.92).combined(with: .opacity))
+                        .help("切换思考强度")
                     }
-                    .buttonStyle(.plain)
-                    .help("点击打开设置")
 
                     Button(action: {
                         withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
@@ -1028,7 +1086,7 @@ struct FloatingHUDView: View {
                                                 .font(.system(size: 12, weight: .semibold))
                                                 .foregroundColor(.primary)
                                             if !log.detail.isEmpty {
-                                                Text(log.detail)
+                                                Text((try? AttributedString(markdown: log.detail, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(log.detail))
                                                     .font(.system(size: 11))
                                                     .foregroundColor(.secondary)
                                                     .fixedSize(horizontal: false, vertical: true)
@@ -1138,8 +1196,12 @@ struct FloatingHUDView: View {
         if engine.isLiveVoiceStreaming {
             return "实时语音"
         }
-        let m = config.httpModel.trimmingCharacters(in: .whitespacesAndNewlines)
-        return m.isEmpty ? "AutoSky" : m
+        switch config.planningEffort {
+        case .none: return "极速"
+        case .adaptive: return "智能"
+        case .low: return "标准"
+        case .medium: return "深度"
+        }
     }
 
     private var placeholderText: String {

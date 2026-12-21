@@ -49,7 +49,19 @@ enum ScreenCaptureError: LocalizedError {
 
 final class ScreenCaptureService {
     static let shared = ScreenCaptureService()
+    private let cacheLock = NSLock()
+    private var cachedWindowByPID: [pid_t: SCWindow] = [:]
     private init() {}
+
+    func invalidateWindowCache(for pid: pid_t? = nil) {
+        cacheLock.lock()
+        if let pid {
+            cachedWindowByPID.removeValue(forKey: pid)
+        } else {
+            cachedWindowByPID.removeAll()
+        }
+        cacheLock.unlock()
+    }
 
     func captureMainDisplay(maxDimension: Int = 1440, jpegQuality: Double = 0.65, displayID: CGDirectDisplayID? = nil) async throws -> CapturedScreen {
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
@@ -116,11 +128,19 @@ final class ScreenCaptureService {
 
     /// Finds the frontmost capturable normal window (layer 0) belonging to `pid`
     /// and returns its global Quartz bounds (without drop shadow).
-    func targetWindowBounds(for pid: pid_t?) async -> (window: SCWindow, bounds: CGRect)? {
+    /// Caches the resolved `SCWindow` per PID like DSH CUA caches `windowId`, avoiding a
+    /// 100-200ms `SCShareableContent` enumeration on every single step.
+    func targetWindowBounds(for pid: pid_t?, forceRefresh: Bool = false) async -> (window: SCWindow, bounds: CGRect)? {
+        let ownPID = ProcessInfo.processInfo.processIdentifier
+        if !forceRefresh, let pid, pid != ownPID {
+            let cached: SCWindow? = cacheLock.withLock { cachedWindowByPID[pid] }
+            if let cached, cached.isOnScreen, cached.frame.width >= 220, cached.frame.height >= 160 {
+                return (cached, cached.frame)
+            }
+        }
         guard let content = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true) else {
             return nil
         }
-        let ownPID = ProcessInfo.processInfo.processIdentifier
         let candidates = content.windows.filter { win in
             guard win.isOnScreen,
                   win.windowLayer == 0,
@@ -134,10 +154,16 @@ final class ScreenCaptureService {
         }
         if let pid, pid != ownPID {
             if let match = candidates.first(where: { $0.owningApplication?.processID == pid }) {
+                cacheLock.withLock { cachedWindowByPID[pid] = match }
                 return (match, match.frame)
+            } else {
+                _ = cacheLock.withLock { cachedWindowByPID.removeValue(forKey: pid) }
             }
         }
         guard let first = candidates.first else { return nil }
+        if let ownerPID = first.owningApplication?.processID {
+            cacheLock.withLock { cachedWindowByPID[ownerPID] = first }
+        }
         return (first, first.frame)
     }
 
@@ -161,7 +187,7 @@ final class ScreenCaptureService {
         config.showsCursor = true
         config.scalesToFit = true
         config.ignoreShadowsSingleWindow = true
-        config.captureResolution = .best
+        config.captureResolution = .nominal
 
         let cgImage: CGImage
         do {
