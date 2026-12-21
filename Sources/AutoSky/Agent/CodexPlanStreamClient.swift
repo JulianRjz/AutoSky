@@ -60,7 +60,7 @@ enum CodexLoginStatus: Equatable {
 /// (inspired by Freefall's `chatgpt:` provider). Zero API key required: reuses `codex login`
 /// credentials, keeps a warm locked-down app-server subprocess, and streams `item/agentMessage/delta`
 /// incrementally into AutoSky's `ResponsesActionExtractor`.
-final class CodexPlanStreamClient {
+final class CodexPlanStreamClient: @unchecked Sendable {
     static let shared = CodexPlanStreamClient()
 
     private static let disableFeatures: [String] = [

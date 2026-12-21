@@ -280,7 +280,7 @@ final class SpeechService: NSObject, ObservableObject {
     private func resumeListeningAfterTTSIfNeeded() {
         guard isPausedForTTS else { return }
         isPausedForTTS = false
-        guard isContinuousMode, !isListening, let handler = continuousHandler else { return }
+        guard isContinuousMode, !isListening, continuousHandler != nil else { return }
         Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: 200_000_000)
             guard let self, self.isContinuousMode, !self.isPausedForTTS, !self.isListening,

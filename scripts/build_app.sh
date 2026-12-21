@@ -41,8 +41,17 @@ if ! (cd "$PI_DIR" && node -e 'const p=require("./package.json"); const d=requir
 fi
 PI_DEST="$APP_BUNDLE/Contents/Resources/pi-harness"
 mkdir -p "$PI_DEST"
-cp "$PI_DIR/worker.mjs" "$PI_DIR/package.json" "$PI_DIR/package-lock.json" "$PI_DEST/"
-cp -R "$PI_DIR/node_modules" "$PI_DEST/node_modules"
+cp "$PI_DIR/package.json" "$PI_DIR/package-lock.json" "$PI_DEST/"
+if command -v npx >/dev/null 2>&1 && npx --yes esbuild "$PI_DIR/worker.mjs" \
+    --bundle --platform=node --format=esm --target=node20 \
+    --banner:js="import { createRequire as __autoSkyCreateRequire } from 'node:module'; const require = __autoSkyCreateRequire(import.meta.url);" \
+    --outfile="$PI_DEST/worker.mjs" >/dev/null 2>&1; then
+    echo "📦 Bundled Pi worker into single file ($(du -h "$PI_DEST/worker.mjs" | awk '{print $1}'))"
+else
+    echo "⚠️  esbuild unavailable; falling back to copying node_modules"
+    cp "$PI_DIR/worker.mjs" "$PI_DEST/"
+    cp -R "$PI_DIR/node_modules" "$PI_DEST/node_modules"
+fi
 # A fixed speech marker for gateways that force server VAD in text sessions.
 say -o "$STAGE/marker.aiff" "Look at the picture."
 afconvert -f WAVE -d LEI16@16000 -c 1 "$STAGE/marker.aiff" "$APP_BUNDLE/Contents/Resources/marker.wav"

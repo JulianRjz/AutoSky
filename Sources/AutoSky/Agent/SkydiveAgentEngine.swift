@@ -83,7 +83,7 @@ final class SkydiveAgentEngine: ObservableObject {
         guard NSWorkspace.shared.frontmostApplication?.processIdentifier == myPID else { return }
         NSApp.keyWindow?.resignKey()
         if let target = lastExternalApp, !target.isTerminated {
-            target.activate(options: [.activateIgnoringOtherApps])
+            target.activate()
             for _ in 0..<6 {
                 try? await Task.sleep(nanoseconds: 35_000_000)
                 if NSWorkspace.shared.frontmostApplication?.processIdentifier != myPID {
@@ -115,7 +115,7 @@ final class SkydiveAgentEngine: ObservableObject {
                     panel.resignKey()
                 }
                 if let target = lastExternalApp, !target.isTerminated {
-                    target.activate(options: [.activateIgnoringOtherApps])
+                    target.activate()
                 } else {
                     NSApp.deactivate()
                 }
@@ -1799,7 +1799,7 @@ final class SkydiveAgentEngine: ObservableObject {
         guard pid != getpid(), !running.isTerminated else { throw VisionFailure("打开目标已退出") }
         if workspace.frontmostApplication?.processIdentifier != pid {
             running.unhide()
-            running.activate(options: [.activateIgnoringOtherApps])
+            running.activate()
         }
         let deadline = LiveFramePump.now + 2.5
         repeat {

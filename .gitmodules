@@ -1,0 +1,3 @@
+[submodule "harness/dsh-cua"]
+	path = harness/dsh-cua
+	url = https://github.com/deepseek-ai/deepseek-harness.git
